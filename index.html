@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pitland tréninky</title>
+<meta name="theme-color" content="#15191e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pitland">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="kerb"></div>
+  <div class="top-in">
+    <h1 id="app-title">Pitland tréninky</h1>
+    <span id="mode-badge" class="badge" hidden>Ukázka</span>
+  </div>
+</header>
+<main id="view" class="view" aria-live="polite"></main>
+<nav class="tabs" id="tabs">
+  <a href="#rozpis" data-tab="rozpis">Rozpis</a>
+  <a href="#moje" data-tab="moje">Moje tréninky</a>
+  <a href="#sprava" data-tab="sprava" id="tab-admin">Správa</a>
+</nav>
+<div id="sheet-root"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
