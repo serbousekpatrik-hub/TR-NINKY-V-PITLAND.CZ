@@ -46,6 +46,8 @@
     cannot_cancel: 'Rezervaci už nejde zrušit. Trénink začal nebo ji zapsal trenér, napiš mu.',
     bad_seats: 'Počet míst musí být 1 až 6.',
     bad_name: 'Napiš prosím jméno a příjmení.',
+    no_profile: 'Doplň si v záložce Účet jméno, pak se můžeš přihlašovat na tréninky.',
+    confirm_needed: 'Účet je vytvořený, ale musí se potvrdit e-mailem. Dej vědět trenérovi.',
     anon_disabled: 'Rezervace zatím nejsou zapnuté. Dej prosím vědět trenérovi.',
     network: 'Nepodařilo se spojit se serverem. Zkontroluj internet a zkus to znovu.'
   };
@@ -55,6 +57,11 @@
     if (/anonymous/i.test(m)) return ERRORS.anon_disabled;
     if (/fetch|network/i.test(m)) return ERRORS.network;
     if (/invalid login/i.test(m)) return 'Špatný e-mail nebo heslo.';
+    if (/already registered|already been registered/i.test(m)) return 'Účet s tímhle e-mailem už existuje. Přihlas se.';
+    if (/password should be at least|weak password/i.test(m)) return 'Heslo musí mít aspoň 6 znaků.';
+    if (/email not confirmed/i.test(m)) return 'E-mail ještě není potvrzený. Dej vědět trenérovi.';
+    if (/signups not allowed|signup.*disabled/i.test(m)) return 'Registrace jsou vypnuté. Dej vědět trenérovi.';
+    if (/invalid.*email|email.*invalid/i.test(m)) return 'Zkontroluj prosím e-mail.';
     return 'Něco se nepovedlo: ' + m;
   }
 
@@ -78,6 +85,18 @@
       async schedule() { return unwrap(await sb.rpc('schedule', { p_token: store('device') || null })) || []; },
       async book(id, f) { return unwrap(await sb.rpc('book', { p_token: token(), p_training: id, p_name: f.name, p_phone: f.phone, p_seats: f.seats, p_note: f.note })); },
       async cancel(bookingId) { return unwrap(await sb.rpc('cancel_booking', { p_token: token(), p_booking: bookingId })); },
+      async join(id) { return unwrap(await sb.rpc('join_training', { p_training: id, p_seats: 1 })); },
+      async leave(bookingId) {
+        var r = await sb.rpc('leave_training', { p_booking: bookingId });
+        if (r.error && store('device')) r = await sb.rpc('cancel_booking', { p_token: store('device'), p_booking: bookingId });
+        return unwrap(r);
+      },
+      async signUp(f) {
+        var r = unwrap(await sb.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name, phone: f.phone } } }));
+        if (!r.session) throw new Error('confirm_needed');
+      },
+      async profile() { var s = await this.session(); if (!s) return null; var r = unwrap(await sb.from('profiles').select('name,phone').eq('user_id', s.user.id).maybeSingle()); return r; },
+      async updateProfile(f) { return unwrap(await sb.rpc('update_profile', { p_name: f.name, p_phone: f.phone })); },
       async isAdmin() { var s = await this.session(); if (!s) return false; return !!unwrap(await sb.rpc('is_admin')); },
       async adminEmail() { var s = await this.session(); return s ? s.user.email : ''; },
       async login(email, pw) { unwrap(await sb.auth.signInWithPassword({ email: email, password: pw })); },
@@ -96,7 +115,7 @@
 
   function demoApi() {
     function at(days, h, m) { var d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m || 0, 0, 0); return d.toISOString(); }
-    var uid = 'me', admin = false, seq = 1;
+    var uid = null, admin = false, seq = 1, prof = null;
     var T = [
       { id: 't1', starts_at: at(1, 16), ends_at: at(1, 18), type: 'Trial', title: 'Trial pro začátečníky', coach: 'Honza', capacity: 8, price: '600 Kč na místě', note: 'Technika jízdy v terénu, rovnováha, překážky.', cancelled: false },
       { id: 't2', starts_at: at(3, 9), ends_at: at(3, 12), type: 'Okruh', title: 'Okruh: stopa a brzdění', coach: 'Pepa', capacity: 10, price: '900 Kč na místě', note: 'Pro jezdce, kteří už jezdí samostatně.', cancelled: false },
@@ -114,7 +133,7 @@
     function fail(code) { return Promise.reject(new Error(code)); }
     return {
       demo: true,
-      session: function () { return wait(uid ? { user: { id: uid, is_anonymous: !admin } } : null); },
+      session: function () { return wait(uid ? { user: { id: uid, email: admin ? 'trener@pitland.cz' : 'klient@pitland.cz' } } : null); },
       schedule: function () {
         var from = Date.now() - 12 * 36e5;
         return wait(T.filter(function (t) { return new Date(t.ends_at) >= from; }).sort(function (a, b) { return a.starts_at < b.starts_at ? -1 : 1; }).map(function (t) {
@@ -134,10 +153,15 @@
         return wait(true);
       },
       cancel: function (bid) { var n = B.length; B = B.filter(function (b) { return !(b.id === bid && b.user_id === uid); }); return n === B.length ? fail('cannot_cancel') : wait(); },
+      join: function (id) { if (!uid) return fail('not_signed_in'); return this.book(id, { name: prof.name, phone: prof.phone, seats: 1, note: '' }); },
+      leave: function (bid) { return this.cancel(bid); },
+      signUp: function (f) { uid = 'me'; prof = { name: f.name, phone: f.phone }; return wait(); },
+      profile: function () { return wait(uid ? prof : null); },
+      updateProfile: function (f) { prof = { name: f.name, phone: f.phone }; return wait(); },
       isAdmin: function () { return wait(admin); },
-      adminEmail: function () { return wait(admin ? 'ukazka@pitland.cz' : ''); },
-      login: function () { admin = true; return wait(); },
-      logout: function () { admin = false; return wait(); },
+      adminEmail: function () { return wait(uid ? (admin ? 'trener@pitland.cz' : 'klient@pitland.cz') : ''); },
+      login: function (email) { uid = 'me'; admin = /trener/.test(email); prof = prof || { name: admin ? 'Patrik Trenér' : 'Ukázkový Klient', phone: '' }; return wait(); },
+      logout: function () { admin = false; uid = null; return wait(); },
       bookings: function (tid) { return wait(B.filter(function (b) { return b.training_id === tid; }).map(function (b) { return Object.assign({}, b); })); },
       saveTraining: function (t) {
         if (t.id) { var o = T.filter(function (x) { return x.id === t.id; })[0]; Object.assign(o, t); }
@@ -151,7 +175,7 @@
   }
 
   // ---------- state ----------
-  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', open: {}, editing: null, peopleFor: null, people: [] };
+  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, open: {}, editing: null, peopleFor: null, people: [] };
 
   async function refresh() {
     try {
@@ -161,15 +185,17 @@
   }
 
   // ---------- rendering ----------
-  function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'sprava'].indexOf(h) >= 0 ? h : 'rozpis'; }
+  function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'ucet', 'sprava'].indexOf(h) >= 0 ? h : 'rozpis'; }
 
   function render() {
     var r = route();
     $all('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-tab') === r); });
+    $('#tab-admin').hidden = !S.isAdmin;
     var html = '';
-    if (DEMO) html += '<div class="demo"><b>Ukázka.</b> Aplikace ještě není napojená na databázi, rezervace se neukládají a po obnovení stránky zmizí. Správu si vyzkoušíš s libovolným e-mailem a heslem.</div>';
+    if (DEMO) html += '<div class="demo"><b>Ukázka.</b> Aplikace ještě není napojená na databázi, rezervace se neukládají a po obnovení stránky zmizí. Jako trenér se přihlásíš e-mailem obsahujícím slovo „trener“.</div>';
     if (r === 'rozpis') html += viewSchedule();
     else if (r === 'moje') html += viewMine();
+    else if (r === 'ucet') html += viewAccount();
     else html += viewAdmin();
     $('#view').innerHTML = html;
     bindView(r);
@@ -199,7 +225,7 @@
 
   function card(t, opts) {
     opts = opts || {};
-    var me = store('me') || {};
+    var me = S.profile || store('me') || {};
     var started = new Date(t.starts_at) <= new Date();
     var h = '<article class="card' + (t.my_booking ? ' mine' : '') + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '">' +
       '<div class="row"><div>' + (t.type ? '<span class="type">' + esc(t.type) + '</span>' : '') + '<h2>' + esc(t.title || 'Trénink') + '</h2></div>' +
@@ -212,13 +238,13 @@
       h += '<span class="mine-tag">Jsi zapsaný' + (t.my_seats > 1 ? ' (' + t.my_seats + ' místa)' : '') + '</span>';
       if (!started) h += '<button class="small danger" data-act="cancel" data-b="' + esc(t.my_booking) + '">Odhlásit se</button>';
     } else if (!t.cancelled && !started && free(t) > 0) {
-      h += '<button class="small primary" data-act="book">Rezervovat</button>';
+      h += '<button class="primary" data-act="book">' + (S.signedIn ? 'Přihlásit se' : 'Přihlásit se na trénink') + '</button>';
     }
     return h + '</div></article>';
   }
 
   function viewSchedule() {
-    var h = '<p class="lead">Vyber si trénink a zarezervuj místo. Uvidíš, kdo jede s tebou.</p>';
+    var h = '<p class="lead">' + (S.signedIn && S.profile ? 'Ahoj ' + esc(S.profile.name.split(' ')[0]) + '! Na trénink se přihlásíš jedním tlačítkem.' : 'Vyber si trénink a přihlas se. Uvidíš, kdo jede s tebou.') + '</p>';
     if (CFG.contactNote) h += '<span class="note-pill"><i></i>' + esc(CFG.contactNote) + '</span>';
     if (!S.loaded) return h + '<div class="empty">Načítám tréninky…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '<br><br><button class="small" data-act="reload">Zkusit znovu</button></div>';
@@ -241,7 +267,7 @@
     var mine = S.list.filter(function (t) { return t.my_booking; });
     if (!mine.length) h += '<div class="empty">Zatím nemáš žádnou rezervaci.<br><br><a class="btn" href="#rozpis">Vybrat trénink</a></div>';
     else mine.forEach(function (t) { h += card(t, { withDay: true }); });
-    h += '<p class="hint">Rezervace se pamatují v tomhle telefonu a prohlížeči. Rezervuj proto vždy odsud. Když změníš telefon, napiš trenérovi a odhlásí tě.</p>';
+    if (!S.signedIn) h += '<p class="hint"><a href="#ucet">Přihlas se</a> a uvidíš tu své tréninky na jakémkoli zařízení.</p>';
     return h;
   }
 
@@ -268,13 +294,48 @@
   }
   function uniq(k) { var seen = {}, o = ''; S.list.forEach(function (t) { if (t[k] && !seen[t[k]]) { seen[t[k]] = 1; o += '<option value="' + esc(t[k]) + '"></option>'; } }); return o; }
 
-  function viewAdmin() {
-    if (!S.isAdmin) {
-      return '<form class="box" id="login"><h3>Přihlášení trenéra</h3><p class="hint">Tahle část je jen pro správce. Klienti se přihlašovat nemusí.</p><div class="fields">' +
+  function viewAccount() {
+    if (!S.signedIn) {
+      if (S.regMode) {
+        return '<form class="box" id="reg"><h3>Nový účet</h3><p class="hint">Účet si založíš jednou. Pak se na trénink přihlásíš jedním tlačítkem.</p><div class="fields">' +
+          '<label class="full">Jméno a příjmení<input id="rg-name" required autocomplete="name"></label>' +
+          '<label class="full">Telefon<input id="rg-phone" type="tel" autocomplete="tel"></label>' +
+          '<label class="full">E-mail<input id="rg-email" type="email" autocomplete="email" required></label>' +
+          '<label class="full">Heslo (aspoň 6 znaků)<input id="rg-pw" type="password" autocomplete="new-password" minlength="6" required></label></div>' +
+          '<p class="hint">Ostatní uvidí jen tvoje křestní jméno a první písmeno příjmení. Telefon vidí jen trenér.</p>' +
+          '<p class="err" id="rg-err" hidden></p><div class="actions"><button class="primary" type="submit">Založit účet</button><button type="button" class="link" data-act="reg-toggle">Už mám účet</button></div></form>';
+      }
+      return '<form class="box" id="login"><h3>Přihlášení</h3><div class="fields">' +
         '<label class="full">E-mail<input id="lg-email" type="email" autocomplete="username" required></label>' +
         '<label class="full">Heslo<input id="lg-pw" type="password" autocomplete="current-password" required></label></div>' +
-        '<p class="err" id="lg-err" hidden></p><div class="actions"><button class="primary" type="submit">Přihlásit</button></div></form>';
+        '<p class="err" id="lg-err" hidden></p><div class="actions"><button class="primary" type="submit">Přihlásit</button><button type="button" class="link" data-act="reg-toggle">Nemám účet, založit</button></div>' +
+        '<p class="hint">Zapomenuté heslo ti obnoví trenér.</p></form>';
     }
+    var p = S.profile || { name: '', phone: '' };
+    return '<form class="box" id="prof"><h3>Můj účet</h3><p class="hint">Přihlášen jako ' + esc(S.adminEmail) + '</p><div class="fields">' +
+      '<label class="full">Jméno a příjmení<input id="pf-name" required value="' + esc(p.name) + '"></label>' +
+      '<label class="full">Telefon<input id="pf-phone" type="tel" value="' + esc(p.phone) + '"></label></div>' +
+      '<p class="err" id="pf-err" hidden></p><div class="actions"><button class="primary" type="submit">Uložit</button><button type="button" class="small" data-act="logout">Odhlásit se</button></div></form>' +
+      (S.isAdmin ? '<a class="btn" href="#sprava">Otevřít správu tréninků</a>' : '');
+  }
+
+  async function afterSignIn() {
+    S.signedIn = true;
+    try { S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail(); S.profile = await api.profile(); } catch (e) {}
+    await refresh();
+    if (S.pending) {
+      var id = S.pending; S.pending = null; store('pending', null);
+      var t = find(id);
+      if (t && !t.my_booking && free(t) > 0 && S.profile) {
+        try { await api.join(id); toast('Jsi přihlášený na trénink.'); } catch (e) { toast(errText(e)); }
+        location.hash = '#rozpis'; return refresh();
+      }
+    }
+    location.hash = S.profile ? '#rozpis' : '#ucet';
+  }
+
+  function viewAdmin() {
+    if (!S.isAdmin) return '<div class="empty">Správa je jen pro trenéra. Přihlas se v záložce <a href="#ucet">Účet</a> trenérským účtem.</div>';
     var h = '<div class="actions" style="justify-content:space-between"><span class="hint">Přihlášen: ' + esc(S.adminEmail) + '</span><button class="small" data-act="logout">Odhlásit</button></div>';
     var editing = S.editing && S.list.filter(function (t) { return t.id === S.editing; })[0];
     h += editing ? trainingForm(editing) : trainingForm(null);
@@ -343,14 +404,20 @@
       var act = b.getAttribute('data-act'), card = b.closest('[data-id]'), t = card && find(card.getAttribute('data-id'));
       b.onclick = async function () {
         if (act === 'reload') return refresh();
-        if (act === 'book') return openBooking(t);
+        if (act === 'book') {
+          if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
+          b.disabled = true; b.textContent = 'Přihlašuji…';
+          try { await api.join(t.id); toast('Jsi přihlášený na trénink.'); } catch (e) { toast(errText(e)); }
+          return refresh();
+        }
+        if (act === 'reg-toggle') { S.regMode = !S.regMode; return render(); }
         if (act === 'cancel') {
           if (!b.getAttribute('data-sure')) { b.setAttribute('data-sure', '1'); b.textContent = 'Opravdu odhlásit?'; return; }
           b.disabled = true;
-          try { await api.cancel(b.getAttribute('data-b')); toast('Odhlášeno. Místo se uvolnilo.'); } catch (e) { toast(errText(e)); }
+          try { await api.leave(b.getAttribute('data-b')); toast('Odhlášeno. Místo se uvolnilo.'); } catch (e) { toast(errText(e)); }
           return refresh();
         }
-        if (act === 'logout') { await api.logout(); S.isAdmin = false; S.editing = null; S.peopleFor = null; return refresh(); }
+        if (act === 'logout') { await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.editing = null; S.peopleFor = null; location.hash = '#rozpis'; return refresh(); }
         if (act === 'edit') { S.editing = t.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
         if (act === 'edit-close') { S.editing = null; return render(); }
         if (act === 'copy-week') {
@@ -381,12 +448,23 @@
     var login = $('#login');
     if (login) login.onsubmit = async function (e) {
       e.preventDefault(); var err = $('#lg-err'); err.hidden = true;
-      try {
-        await api.login($('#lg-email').value.trim(), $('#lg-pw').value);
-        S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail();
-        if (!S.isAdmin) { err.textContent = 'Účet není nastavený jako správce.'; err.hidden = false; await api.logout(); return; }
-        refresh();
-      } catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+      try { await api.login($('#lg-email').value.trim(), $('#lg-pw').value); await afterSignIn(); }
+      catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+    };
+    var reg = $('#reg');
+    if (reg) reg.onsubmit = async function (e) {
+      e.preventDefault(); var err = $('#rg-err'); err.hidden = true;
+      var f = { name: $('#rg-name').value.trim(), phone: $('#rg-phone').value.trim(), email: $('#rg-email').value.trim(), password: $('#rg-pw').value };
+      if (f.name.length < 2) { err.textContent = 'Napiš prosím jméno a příjmení.'; err.hidden = false; return; }
+      try { await api.signUp(f); S.regMode = false; toast('Účet je založený.'); await afterSignIn(); }
+      catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+    };
+    var prof = $('#prof');
+    if (prof) prof.onsubmit = async function (e) {
+      e.preventDefault(); var err = $('#pf-err'); err.hidden = true;
+      var f = { name: $('#pf-name').value.trim(), phone: $('#pf-phone').value.trim() };
+      try { await api.updateProfile(f); S.profile = f; toast('Uloženo.'); refresh(); }
+      catch (ex) { err.textContent = errText(ex); err.hidden = false; }
     };
     var tf = $('#t-form');
     if (tf) tf.onsubmit = async function (e) {
@@ -420,7 +498,10 @@
   setInterval(function () { if (!document.hidden && !$('#sheet-root').innerHTML && route() !== 'sprava') refresh(); }, 30000);
   (async function () {
     render();
-    try { S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail(); } catch (e) { S.isAdmin = false; }
+    try {
+      S.signedIn = !!(await api.session());
+      if (S.signedIn) { S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail(); S.profile = await api.profile(); }
+    } catch (e) { S.isAdmin = false; }
     refresh();
   })();
 })();

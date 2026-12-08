@@ -23,7 +23,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16p
 .badge{font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:.8rem;background:var(--accent);color:var(--accent-ink);padding:2px 8px;border-radius:4px}
 .view{max-width:720px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(var(--tabs-h) + 28px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:14px}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);border-top:1px solid var(--line);display:flex;padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-.tabs a{flex:1;height:var(--tabs-h);display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--muted);font-family:var(--display);font-weight:700;font-size:1.05rem;text-transform:uppercase;letter-spacing:.05em;border-top:3px solid transparent}
+.tabs a{flex:1;height:var(--tabs-h);display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--muted);font-family:var(--display);font-weight:700;font-size:.95rem;text-transform:uppercase;letter-spacing:.04em;border-top:3px solid transparent;text-align:center;line-height:1.1;padding:0 4px}
 .tabs a.on{color:var(--ink);border-top-color:var(--accent)}
 .lead{margin:0;color:var(--muted)}
 .note-pill{align-self:flex-start;display:inline-flex;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);padding:5px 12px;border-radius:999px;font-weight:600;font-size:.9rem}
