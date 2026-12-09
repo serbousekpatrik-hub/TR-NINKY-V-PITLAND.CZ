@@ -81,3 +81,10 @@ textarea{resize:vertical;min-height:60px}
 /* Pozadí: plakát Roadracer 37, pevně za obsahem, se světlým závojem pro čitelnost */
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(rgba(255,255,255,.55),rgba(255,255,255,.55)),url("img/pozadi-roadracer37.jpg") center top/contain no-repeat,#fff;pointer-events:none}
 @media (max-width:700px){body::before{background-size:auto,cover,auto;background-position:center,center top,center}}
+
+/* Datum a čas na každé dlaždici */
+.when{display:flex;gap:8px;flex-wrap:wrap}
+.when>div{flex:1 1 130px;display:flex;flex-direction:column;background:var(--ink);color:#fff;border-radius:10px;padding:8px 12px;line-height:1.1}
+.when .when-time{background:var(--accent);color:var(--accent-ink)}
+.when-wd{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.8}
+.when b{font-family:var(--display);font-weight:800;font-size:1.6rem;font-variant-numeric:tabular-nums;white-space:nowrap}

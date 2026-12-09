@@ -223,13 +223,20 @@
   }
   function shortName(n) { var p = String(n || '').trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1].charAt(0).toUpperCase() + '.' : p[0]; }
 
+  var fmtWd = new Intl.DateTimeFormat('cs-CZ', { weekday: 'long', timeZone: TZ });
+  var fmtDM = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: TZ });
+  function whenBox(t) {
+    var d = new Date(t.starts_at);
+    return '<div class="when"><div class="when-date"><span class="when-wd">' + esc(fmtWd.format(d)) + '</span><b>' + esc(fmtDM.format(d)) + '</b></div>' +
+      '<div class="when-time"><span class="when-wd">čas</span><b>' + esc(timeRange(t)) + '</b></div></div>';
+  }
   function card(t, opts) {
     opts = opts || {};
     var me = S.profile || store('me') || {};
     var started = new Date(t.starts_at) <= new Date();
     var h = '<article class="card' + (t.my_booking ? ' mine' : '') + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '">' +
       '<div class="row"><div>' + (t.type ? '<span class="type">' + esc(t.type) + '</span>' : '') + '<h2>' + esc(t.title || 'Trénink') + '</h2></div>' +
-      '<div class="time">' + (opts.withDay ? '<div style="font-size:.95rem;color:var(--muted);text-align:right">' + esc(fmtDayShort.format(new Date(t.starts_at))) + '</div>' : '') + esc(timeRange(t)) + '</div></div>' +
+      '</div>' + whenBox(t) +
       '<div class="meta">' + (t.coach ? '<span>Trenér: <b>' + esc(t.coach) + '</b></span>' : '') + (t.price ? '<span>' + esc(t.price) + '</span>' : '') + '</div>' +
       (t.note ? '<p class="desc">' + esc(t.note) + '</p>' : '') +
       seats(t) + whoLine(t, me.name) +
@@ -343,7 +350,7 @@
     if (!S.list.length) h += '<div class="empty">Zatím žádné. Přidej první trénink formulářem nahoře.</div>';
     S.list.forEach(function (t) {
       h += '<article class="card' + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '"><div class="row"><div>' + (t.type ? '<span class="type">' + esc(t.type) + '</span>' : '') +
-        '<h2>' + esc(t.title || 'Trénink') + '</h2></div><div class="time"><div style="font-size:.95rem;color:var(--muted);text-align:right">' + esc(fmtDayShort.format(new Date(t.starts_at))) + '</div>' + esc(timeRange(t)) + '</div></div>' +
+        '<h2>' + esc(t.title || 'Trénink') + '</h2></div></div>' + whenBox(t) +
         '<div class="actions">' + pill(t) + '<button class="small" data-act="people">' + (S.peopleFor === t.id ? 'Skrýt přihlášené' : 'Přihlášení (' + t.booked + ')') + '</button><button class="small" data-act="edit">Upravit</button><button class="small danger" data-act="delete">Smazat</button></div>';
       if (S.peopleFor === t.id) h += peopleBox(t);
       h += '</article>';
