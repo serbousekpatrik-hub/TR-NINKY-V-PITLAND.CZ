@@ -309,7 +309,7 @@
         '<label class="full">E-mail<input id="lg-email" type="email" autocomplete="username" required></label>' +
         '<label class="full">Heslo<input id="lg-pw" type="password" autocomplete="current-password" required></label></div>' +
         '<p class="err" id="lg-err" hidden></p><div class="actions"><button class="primary" type="submit">Přihlásit</button><button type="button" class="link" data-act="reg-toggle">Nemám účet, založit</button></div>' +
-        '<p class="hint">Zapomenuté heslo ti obnoví trenér.</p></form>';
+        '<p class="hint">Přihlásíš se jen jednou, telefon si tě zapamatuje. Zapomenuté heslo ti obnoví trenér.</p></form>';
     }
     var p = S.profile || { name: '', phone: '' };
     return '<form class="box" id="prof"><h3>Můj účet</h3><p class="hint">Přihlášen jako ' + esc(S.adminEmail) + '</p><div class="fields">' +
@@ -491,6 +491,7 @@
   }
 
   // ---------- boot ----------
+  var START_HASH = (location.hash || '').replace('#', '');
   if (CFG.title) { $('#app-title').textContent = CFG.title; document.title = CFG.title; }
   $('#mode-badge').hidden = !DEMO;
   window.addEventListener('hashchange', function () { closeSheet(); render(); window.scrollTo(0, 0); });
@@ -511,6 +512,8 @@
       S.signedIn = !!(await api.session());
       if (S.signedIn) { S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail(); S.profile = await api.profile(); }
     } catch (e) { S.isAdmin = false; }
+    // Nepřihlášený začíná na přihlášení (pokud neotevřel konkrétní záložku odkazem).
+    if (!S.signedIn && !START_HASH) location.hash = '#ucet';
     refresh();
   })();
 })();
