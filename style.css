@@ -88,3 +88,13 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .when .when-time{background:var(--accent);color:var(--accent-ink)}
 .when-wd{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.8}
 .when b{font-family:var(--display);font-weight:800;font-size:1.6rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Historie a hodnocení */
+.stars{color:#c9ccd1;letter-spacing:1px;font-size:1.15rem;line-height:1}
+.stars .on{color:var(--accent)}
+.star-row{display:flex;gap:6px}
+.star-btn{font-size:2rem;line-height:1;padding:4px 6px;min-height:48px;min-width:48px;border:1.5px solid var(--line);background:var(--surface);color:#c9ccd1;border-radius:10px}
+.star-btn.on{color:var(--accent);border-color:var(--accent)}
+.rate{display:flex;flex-direction:column;gap:10px}
+.card.hist{border-top-color:#8a929b}
+.people li .desc{display:block;margin-top:4px}

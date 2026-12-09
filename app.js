@@ -46,6 +46,9 @@
     cannot_cancel: 'Rezervaci už nejde zrušit. Trénink začal nebo ji zapsal trenér, napiš mu.',
     bad_seats: 'Počet míst musí být 1 až 6.',
     bad_name: 'Napiš prosím jméno a příjmení.',
+    bad_stars: 'Vyber počet hvězdiček.',
+    not_finished: 'Hodnotit jde až po skončení tréninku.',
+    cannot_rate: 'Tenhle trénink hodnotit nemůžeš.',
     no_profile: 'Doplň si v záložce Účet jméno, pak se můžeš přihlašovat na tréninky.',
     confirm_needed: 'Účet je vytvořený, ale musí se potvrdit e-mailem. Dej vědět trenérovi.',
     anon_disabled: 'Rezervace zatím nejsou zapnuté. Dej prosím vědět trenérovi.',
@@ -96,6 +99,9 @@
         if (!r.session) throw new Error('confirm_needed');
       },
       async profile() { var s = await this.session(); if (!s) return null; var r = unwrap(await sb.from('profiles').select('name,phone').eq('user_id', s.user.id).maybeSingle()); return r; },
+      async history() { return unwrap(await sb.rpc('my_history', { p_limit: 50 })) || []; },
+      async rate(bookingId, stars, comment) { return unwrap(await sb.rpc('rate_training', { p_booking: bookingId, p_stars: stars, p_comment: comment || '' })); },
+      async recentRatings() { return unwrap(await sb.rpc('recent_ratings', { p_limit: 30 })) || []; },
       async updateProfile(f) { return unwrap(await sb.rpc('update_profile', { p_name: f.name, p_phone: f.phone })); },
       async isAdmin() { var s = await this.session(); if (!s) return false; return !!unwrap(await sb.rpc('is_admin')); },
       async adminEmail() { var s = await this.session(); return s ? s.user.email : ''; },
@@ -115,7 +121,7 @@
 
   function demoApi() {
     function at(days, h, m) { var d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m || 0, 0, 0); return d.toISOString(); }
-    var uid = null, admin = false, seq = 1, prof = null;
+    var uid = null, admin = false, seq = 1, prof = null, hist = {};
     var T = [
       { id: 't1', starts_at: at(1, 16), ends_at: at(1, 18), type: 'Trial', title: 'Trial pro začátečníky', coach: 'Honza', capacity: 8, price: '600 Kč na místě', note: 'Technika jízdy v terénu, rovnováha, překážky.', cancelled: false },
       { id: 't2', starts_at: at(3, 9), ends_at: at(3, 12), type: 'Okruh', title: 'Okruh: stopa a brzdění', coach: 'Pepa', capacity: 10, price: '900 Kč na místě', note: 'Pro jezdce, kteří už jezdí samostatně.', cancelled: false },
@@ -157,6 +163,13 @@
       leave: function (bid) { return this.cancel(bid); },
       signUp: function (f) { uid = 'me'; prof = { name: f.name, phone: f.phone }; return wait(); },
       profile: function () { return wait(uid ? prof : null); },
+      history: function () {
+        if (!uid) return wait([]);
+        return wait([{ booking_id: 'h1', training_id: 'old1', starts_at: at(-5, 16), ends_at: at(-5, 18), type: 'Trial', title: 'Trial pro začátečníky', coach: 'Honza', seats: 1, cancelled: false, stars: hist.h1 ? hist.h1.s : null, comment: hist.h1 ? hist.h1.c : '' },
+          { booking_id: 'h2', training_id: 'old2', starts_at: at(-12, 9), ends_at: at(-12, 12), type: 'Okruh', title: 'Okruh: stopa a brzdění', coach: 'Pepa', seats: 1, cancelled: false, stars: 5, comment: 'Skvělé, konečně mi jde brzdění.' }]);
+      },
+      rate: function (bid, s, c) { hist[bid] = { s: s, c: c }; return wait(); },
+      recentRatings: function () { return wait([{ title: 'Okruh: stopa a brzdění', starts_at: at(-12, 9), name: 'Ukázkový Klient', stars: 5, comment: 'Skvělé, konečně mi jde brzdění.' }]); },
       updateProfile: function (f) { prof = { name: f.name, phone: f.phone }; return wait(); },
       isAdmin: function () { return wait(admin); },
       adminEmail: function () { return wait(uid ? (admin ? 'trener@pitland.cz' : 'klient@pitland.cz') : ''); },
@@ -175,7 +188,7 @@
   }
 
   // ---------- state ----------
-  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, open: {}, editing: null, peopleFor: null, people: [] };
+  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, open: {}, editing: null, peopleFor: null, people: [] };
 
   async function refresh() {
     try {
@@ -268,14 +281,47 @@
   }
 
   function viewMine() {
-    var h = '<p class="lead">Tréninky, na které jsi zapsaný.</p>';
+    var h = '<div class="day">Nadcházející</div>';
     if (!S.loaded) return h + '<div class="empty">Načítám…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '</div>';
-    var mine = S.list.filter(function (t) { return t.my_booking; });
+    var mine = S.list.filter(function (t) { return t.my_booking && new Date(t.ends_at) >= new Date(); });
     if (!mine.length) h += '<div class="empty">Zatím nemáš žádnou rezervaci.<br><br><a class="btn" href="#rozpis">Vybrat trénink</a></div>';
     else mine.forEach(function (t) { h += card(t, { withDay: true }); });
-    if (!S.signedIn) h += '<p class="hint"><a href="#ucet">Přihlas se</a> a uvidíš tu své tréninky na jakémkoli zařízení.</p>';
+    if (!S.signedIn) return h + '<p class="hint"><a href="#ucet">Přihlas se</a> a uvidíš tu své tréninky a jejich historii.</p>';
+    h += '<div class="day">Historie</div>';
+    if (S.history === null) { loadHistory(); return h + '<div class="empty">Načítám historii…</div>'; }
+    if (!S.history.length) return h + '<div class="empty">Zatím tu nejsou žádné odjeté tréninky. Po prvním tréninku ho tu najdeš a můžeš ho ohodnotit.</div>';
+    var toRate = S.history.filter(function (x) { return !x.stars && !x.cancelled; }).length;
+    if (toRate) h += '<p class="lead">' + (toRate === 1 ? 'Jeden trénink čeká na tvoje hodnocení.' : 'Tréninky čekající na hodnocení: ' + toRate + '.') + '</p>';
+    S.history.forEach(function (x) { h += historyCard(x); });
     return h;
+  }
+  async function loadHistory() {
+    try { S.history = await api.history(); } catch (e) { S.history = []; toast(errText(e)); }
+    if (route() === 'moje') render();
+  }
+  function starsHtml(n, big) {
+    var o = ''; for (var i = 1; i <= 5; i++) o += '<span class="star' + (i <= n ? ' on' : '') + '">★</span>';
+    return '<span class="stars' + (big ? ' big' : '') + '" aria-label="' + n + ' z 5 hvězdiček">' + o + '</span>';
+  }
+  function historyCard(x) {
+    var d = new Date(x.starts_at);
+    var h = '<article class="card hist" data-b="' + esc(x.booking_id) + '">' +
+      '<div class="row"><div>' + (x.type ? '<span class="type">' + esc(x.type) + '</span>' : '') + '<h2>' + esc(x.title || 'Trénink') + '</h2></div></div>' +
+      '<div class="meta"><span><b>' + esc(fmtWd.format(d)) + ' ' + esc(fmtDM.format(d)) + '</b></span><span>' + esc(timeRange(x)) + '</span>' + (x.coach ? '<span>Trenér: <b>' + esc(x.coach) + '</b></span>' : '') + '</div>';
+    if (x.cancelled) return h + '<p class="hint">Trénink byl zrušený.</p></article>';
+    if (S.rateOpen === x.booking_id) {
+      var sel = S.rateStars || x.stars || 0, btns = '';
+      for (var i = 1; i <= 5; i++) btns += '<button type="button" class="star-btn' + (i <= sel ? ' on' : '') + '" data-star="' + i + '" aria-label="' + i + ' z 5">★</button>';
+      return h + '<form class="rate" data-form="rate"><div class="star-row" role="group" aria-label="Hodnocení">' + btns + '</div>' +
+        '<label>Co se ti líbilo, co zlepšit? (nepovinné)<textarea id="rt-comment" maxlength="500">' + esc(x.comment || '') + '</textarea></label>' +
+        '<div class="actions"><button class="primary" type="submit"' + (sel ? '' : ' disabled') + '>Odeslat hodnocení</button><button type="button" class="small" data-act="rate-close">Zrušit</button></div></form></article>';
+    }
+    if (x.stars) {
+      return h + '<div class="actions">' + starsHtml(x.stars) + '<button class="link" data-act="rate-open">Upravit hodnocení</button></div>' +
+        (x.comment ? '<p class="desc">„' + esc(x.comment) + '“</p>' : '') + '</article>';
+    }
+    return h + '<div class="actions"><button class="primary" data-act="rate-open">Ohodnotit trénink</button></div></article>';
   }
 
   function trainingForm(t) {
@@ -327,7 +373,7 @@
   }
 
   async function afterSignIn() {
-    S.signedIn = true;
+    S.signedIn = true; S.history = null;
     try { S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail(); S.profile = await api.profile(); } catch (e) {}
     await refresh();
     if (S.pending) {
@@ -355,7 +401,19 @@
       if (S.peopleFor === t.id) h += peopleBox(t);
       h += '</article>';
     });
+    h += '<div class="day">Hodnocení od klientů</div>';
+    if (S.ratings === null) { loadRatings(); h += '<div class="empty">Načítám hodnocení…</div>'; }
+    else if (!S.ratings.length) h += '<div class="empty">Zatím žádné hodnocení.</div>';
+    else {
+      var sum = S.ratings.reduce(function (a, r) { return a + r.stars; }, 0);
+      h += '<div class="box"><p class="lead">Průměr ' + (sum / S.ratings.length).toFixed(1).replace('.', ',') + ' z 5 (' + S.ratings.length + ' hodnocení)</p><ul class="people">' +
+        S.ratings.map(function (r) { return '<li><div><b>' + esc(r.name) + '</b> ' + starsHtml(r.stars) + '<small>' + esc(r.title || 'Trénink') + ', ' + esc(fmtDayShort.format(new Date(r.starts_at))) + '</small>' + (r.comment ? '<span class="desc">„' + esc(r.comment) + '“</span>' : '') + '</div></li>'; }).join('') + '</ul></div>';
+    }
     return h;
+  }
+  async function loadRatings() {
+    try { S.ratings = await api.recentRatings(); } catch (e) { S.ratings = []; }
+    if (route() === 'sprava') render();
   }
 
   function peopleBox(t) {
@@ -411,6 +469,9 @@
       var act = b.getAttribute('data-act'), card = b.closest('[data-id]'), t = card && find(card.getAttribute('data-id'));
       b.onclick = async function () {
         if (act === 'reload') return refresh();
+        var hc = b.closest('.hist');
+        if (act === 'rate-open') { S.rateOpen = hc.getAttribute('data-b'); S.rateStars = 0; return render(); }
+        if (act === 'rate-close') { S.rateOpen = null; return render(); }
         if (act === 'book') {
           if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
           b.disabled = true; b.textContent = 'Přihlašuji…';
@@ -424,7 +485,7 @@
           try { await api.leave(b.getAttribute('data-b')); toast('Odhlášeno. Místo se uvolnilo.'); } catch (e) { toast(errText(e)); }
           return refresh();
         }
-        if (act === 'logout') { await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.editing = null; S.peopleFor = null; location.hash = '#rozpis'; return refresh(); }
+        if (act === 'logout') { await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.history = null; S.ratings = null; S.editing = null; S.peopleFor = null; location.hash = '#rozpis'; return refresh(); }
         if (act === 'edit') { S.editing = t.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
         if (act === 'edit-close') { S.editing = null; return render(); }
         if (act === 'copy-week') {
@@ -466,6 +527,24 @@
       try { await api.signUp(f); S.regMode = false; toast('Účet je založený.'); await afterSignIn(); }
       catch (ex) { err.textContent = errText(ex); err.hidden = false; }
     };
+    var rf = $('[data-form="rate"]', view);
+    if (rf) {
+      $all('.star-btn', rf).forEach(function (sb) { sb.onclick = function () {
+        S.rateStars = +sb.getAttribute('data-star');
+        $all('.star-btn', rf).forEach(function (o) { o.classList.toggle('on', +o.getAttribute('data-star') <= S.rateStars); });
+        $('button[type=submit]', rf).disabled = false;
+      }; });
+      rf.onsubmit = async function (e) {
+        e.preventDefault();
+        var x = S.history.filter(function (y) { return y.booking_id === S.rateOpen; })[0];
+        var stars = S.rateStars || (x && x.stars) || 0; if (!stars) return;
+        var c = $('#rt-comment').value.trim();
+        $('button[type=submit]', rf).disabled = true;
+        try { await api.rate(S.rateOpen, stars, c); if (x) { x.stars = stars; x.comment = c; } S.rateOpen = null; toast('Díky za hodnocení!'); }
+        catch (ex) { toast(errText(ex)); }
+        render();
+      };
+    }
     var prof = $('#prof');
     if (prof) prof.onsubmit = async function (e) {
       e.preventDefault(); var err = $('#pf-err'); err.hidden = true;
