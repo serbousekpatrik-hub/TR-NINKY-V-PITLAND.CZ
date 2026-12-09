@@ -494,8 +494,17 @@
   if (CFG.title) { $('#app-title').textContent = CFG.title; document.title = CFG.title; }
   $('#mode-badge').hidden = !DEMO;
   window.addEventListener('hashchange', function () { closeSheet(); render(); window.scrollTo(0, 0); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
-  setInterval(function () { if (!document.hidden && !$('#sheet-root').innerHTML && route() !== 'sprava') refresh(); }, 30000);
+  // Background refresh only redraws the list views, never a page with a form being filled in.
+  function bgRefresh() {
+    if (document.hidden || $('#sheet-root').innerHTML) return;
+    var r = route();
+    if (r !== 'rozpis' && r !== 'moje') return;
+    var a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    refresh();
+  }
+  document.addEventListener('visibilitychange', bgRefresh);
+  setInterval(bgRefresh, 30000);
   (async function () {
     render();
     try {
