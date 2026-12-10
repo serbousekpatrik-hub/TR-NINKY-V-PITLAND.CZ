@@ -98,3 +98,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .rate{display:flex;flex-direction:column;gap:10px}
 .card.hist{border-top-color:#8a929b}
 .people li .desc{display:block;margin-top:4px}
+.dot{display:inline-flex;align-items:center;justify-content:center;min-width:1.35em;height:1.35em;padding:0 .35em;border-radius:999px;background:var(--kerb);color:#fff;font-size:.75rem;font-weight:700;line-height:1;letter-spacing:0;vertical-align:middle;margin-left:4px}
+.card.inbox{border-left:6px solid var(--kerb);background:#fff8e1}
+.pill.new{background:var(--kerb);color:#fff}
+.card.inbox .lead{margin:6px 0 0}

@@ -102,6 +102,8 @@
       async history() { return unwrap(await sb.rpc('my_history', { p_limit: 50 })) || []; },
       async rate(bookingId, stars, comment) { return unwrap(await sb.rpc('rate_training', { p_booking: bookingId, p_stars: stars, p_comment: comment || '' })); },
       async recentRatings() { return unwrap(await sb.rpc('recent_ratings', { p_limit: 30 })) || []; },
+      async newBookings() { return unwrap(await sb.rpc('new_bookings')) || []; },
+      async markSeen(bookingId) { return unwrap(await sb.rpc('mark_booking_seen', { p_booking: bookingId || null })); },
       async updateProfile(f) { return unwrap(await sb.rpc('update_profile', { p_name: f.name, p_phone: f.phone })); },
       async isAdmin() { var s = await this.session(); if (!s) return false; return !!unwrap(await sb.rpc('is_admin')); },
       async adminEmail() { var s = await this.session(); return s ? s.user.email : ''; },
@@ -129,8 +131,8 @@
       { id: 't4', starts_at: at(8, 16), ends_at: at(8, 18), type: 'Trial', title: 'Trial pokročilí', coach: 'Honza', capacity: 6, price: '600 Kč na místě', note: '', cancelled: false }
     ];
     var B = [
-      { id: 'b1', training_id: 't1', user_id: 'x1', name: 'Petr Novák', phone: '+420 777 111 222', seats: 1, note: '' },
-      { id: 'b2', training_id: 't1', user_id: 'x2', name: 'Jana Malá', phone: '+420 777 333 444', seats: 2, note: 'Půjčit motorku' },
+      { id: 'b1', training_id: 't1', user_id: 'x1', name: 'Petr Novák', phone: '+420 777 111 222', seats: 1, note: '', created_at: at(0, 8), unseen: true },
+      { id: 'b2', training_id: 't1', user_id: 'x2', name: 'Jana Malá', phone: '+420 777 333 444', seats: 2, note: 'Půjčit motorku', created_at: at(0, 9), unseen: true },
       { id: 'b3', training_id: 't3', user_id: 'x3', name: 'Tomáš Dvořák', phone: '', seats: 3, note: '' },
       { id: 'b4', training_id: 't3', user_id: 'x4', name: 'Eva Svobodová', phone: '', seats: 2, note: '' }
     ];
@@ -155,7 +157,7 @@
         if (B.some(function (b) { return b.training_id === id && b.user_id === uid; })) return fail('already_booked');
         var used = B.filter(function (b) { return b.training_id === id; }).reduce(function (a, b) { return a + b.seats; }, 0);
         if (used + f.seats > t.capacity) return fail('full');
-        B.push({ id: 'n' + (seq++), training_id: id, user_id: uid, name: f.name, phone: f.phone, seats: f.seats, note: f.note });
+        B.push({ id: 'n' + (seq++), training_id: id, user_id: uid, name: f.name, phone: f.phone, seats: f.seats, note: f.note, created_at: new Date().toISOString(), unseen: true });
         return wait(true);
       },
       cancel: function (bid) { var n = B.length; B = B.filter(function (b) { return !(b.id === bid && b.user_id === uid); }); return n === B.length ? fail('cannot_cancel') : wait(); },
@@ -169,6 +171,14 @@
           { booking_id: 'h2', training_id: 'old2', starts_at: at(-12, 9), ends_at: at(-12, 12), type: 'Okruh', title: 'Okruh: stopa a brzdění', coach: 'Pepa', seats: 1, cancelled: false, stars: 5, comment: 'Skvělé, konečně mi jde brzdění.' }]);
       },
       rate: function (bid, s, c) { hist[bid] = { s: s, c: c }; return wait(); },
+      newBookings: function () {
+        if (!admin) return wait([]);
+        return wait(B.filter(function (b) { return b.unseen; }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }).map(function (b) {
+          var t = T.filter(function (x) { return x.id === b.training_id; })[0] || {};
+          return { booking_id: b.id, created_at: b.created_at, name: b.name, phone: b.phone, seats: b.seats, note: b.note, training_id: t.id, title: t.title, type: t.type, starts_at: t.starts_at, ends_at: t.ends_at };
+        }));
+      },
+      markSeen: function (bid) { B.forEach(function (b) { if (!bid || b.id === bid) b.unseen = false; }); return wait(); },
       recentRatings: function () { return wait([{ title: 'Okruh: stopa a brzdění', starts_at: at(-12, 9), name: 'Ukázkový Klient', stars: 5, comment: 'Skvělé, konečně mi jde brzdění.' }]); },
       updateProfile: function (f) { prof = { name: f.name, phone: f.phone }; return wait(); },
       isAdmin: function () { return wait(admin); },
@@ -188,13 +198,21 @@
   }
 
   // ---------- state ----------
-  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, open: {}, editing: null, peopleFor: null, people: [] };
+  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, inbox: [], dirty: false, open: {}, editing: null, peopleFor: null, people: [] };
 
   async function refresh() {
     try {
       S.list = await api.schedule(); S.error = ''; S.loaded = true;
     } catch (e) { S.error = errText(e); S.loaded = true; }
+    await loadInbox();
     render();
+  }
+
+  async function loadInbox() {
+    if (!S.isAdmin) { S.inbox = []; return false; }
+    var before = S.inbox.map(function (x) { return x.booking_id; }).join();
+    try { S.inbox = await api.newBookings(); } catch (e) { return false; }
+    return before !== S.inbox.map(function (x) { return x.booking_id; }).join();
   }
 
   // ---------- rendering ----------
@@ -204,6 +222,8 @@
     var r = route();
     $all('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-tab') === r); });
     $('#tab-admin').hidden = !S.isAdmin;
+    $('#tab-admin').innerHTML = 'Správa' + (S.isAdmin && S.inbox.length ? ' <span class="dot">' + S.inbox.length + '</span>' : '');
+    S.dirty = false;
     var html = '';
     if (DEMO) html += '<div class="demo"><b>Ukázka.</b> Aplikace ještě není napojená na databázi, rezervace se neukládají a po obnovení stránky zmizí. Jako trenér se přihlásíš e-mailem obsahujícím slovo „trener“.</div>';
     if (r === 'rozpis') html += viewSchedule();
@@ -390,6 +410,7 @@
   function viewAdmin() {
     if (!S.isAdmin) return '<div class="empty">Správa je jen pro trenéra. Přihlas se v záložce <a href="#ucet">Účet</a> trenérským účtem.</div>';
     var h = '<div class="actions" style="justify-content:space-between"><span class="hint">Přihlášen: ' + esc(S.adminEmail) + '</span><button class="small" data-act="logout">Odhlásit</button></div>';
+    h += inboxBox();
     var editing = S.editing && S.list.filter(function (t) { return t.id === S.editing; })[0];
     h += editing ? trainingForm(editing) : trainingForm(null);
     h += '<div class="day">Vypsané tréninky</div>';
@@ -409,6 +430,23 @@
       h += '<div class="box"><p class="lead">Průměr ' + (sum / S.ratings.length).toFixed(1).replace('.', ',') + ' z 5 (' + S.ratings.length + ' hodnocení)</p><ul class="people">' +
         S.ratings.map(function (r) { return '<li><div><b>' + esc(r.name) + '</b> ' + starsHtml(r.stars) + '<small>' + esc(r.title || 'Trénink') + ', ' + esc(fmtDayShort.format(new Date(r.starts_at))) + '</small>' + (r.comment ? '<span class="desc">„' + esc(r.comment) + '“</span>' : '') + '</div></li>'; }).join('') + '</ul></div>';
     }
+    return h;
+  }
+  function inboxBox() {
+    var n = S.inbox.length;
+    var h = '<div class="day">Nové rezervace' + (n ? ' <span class="dot">' + n + '</span>' : '') + '</div>';
+    if (!n) return h + '<div class="empty">Nic nového. Všechny rezervace máš odkliknuté.</div>';
+    h += '<p class="hint">Až si rezervaci zapíšeš, odklikni ji tlačítkem Zapsáno.</p>';
+    S.inbox.forEach(function (x) {
+      var st = new Date(x.starts_at), en = new Date(x.ends_at);
+      h += '<article class="card inbox" data-b="' + esc(x.booking_id) + '"><div class="row"><div>' + (x.type ? '<span class="type">' + esc(x.type) + '</span>' : '') +
+        '<h2>' + esc(x.name) + (x.seats > 1 ? ' (' + x.seats + ' místa)' : '') + '</h2></div><span class="pill new">Nová</span></div>' +
+        '<p class="lead"><b>' + esc(x.title || 'Trénink') + '</b><br>' + esc(dayLabel(x.starts_at)) + ', ' + esc(fmtTime.format(st)) + '–' + esc(fmtTime.format(en)) + '</p>' +
+        '<p class="hint">' + (x.phone ? 'Tel. <a href="tel:' + esc(x.phone.replace(/\s+/g, '')) + '">' + esc(x.phone) + '</a> · ' : '') + 'rezervace ' + esc(fmtDayShort.format(new Date(x.created_at))) + ' v ' + esc(fmtTime.format(new Date(x.created_at))) +
+        (x.note ? '<br>Poznámka: ' + esc(x.note) : '') + '</p>' +
+        '<div class="actions"><button class="primary" data-act="seen" data-b="' + esc(x.booking_id) + '">Zapsáno ✓</button></div></article>';
+    });
+    if (n > 1) h += '<div class="actions"><button class="small" data-act="seen-all">Odkliknout všech ' + n + '</button></div>';
     return h;
   }
   async function loadRatings() {
@@ -500,6 +538,14 @@
           if (S.editing === t.id) S.editing = null;
           return refresh();
         }
+        if (act === 'seen' || act === 'seen-all') {
+          b.disabled = true;
+          try { await api.markSeen(act === 'seen' ? b.getAttribute('data-b') : null); } catch (e) { toast(errText(e)); b.disabled = false; return; }
+          var id = b.getAttribute('data-b');
+          S.inbox = act === 'seen' ? S.inbox.filter(function (x) { return x.booking_id !== id; }) : [];
+          toast(act === 'seen' ? 'Odkliknuto.' : 'Vše odkliknuto.');
+          return render();
+        }
         if (act === 'people') {
           if (S.peopleFor === t.id) { S.peopleFor = null; return render(); }
           S.peopleFor = t.id; S.people = [];
@@ -585,11 +631,20 @@
   function bgRefresh() {
     if (document.hidden || $('#sheet-root').innerHTML) return;
     var r = route();
-    if (r !== 'rozpis' && r !== 'moje') return;
-    var a = document.activeElement;
-    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    var a = document.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    if (r === 'sprava' || (r !== 'rozpis' && r !== 'moje')) {
+      // Jinde jen tiše obnovíme nové rezervace; Správu překreslíme, jen když se nic nevyplňuje.
+      loadInbox().then(function (changed) {
+        if (!changed) return;
+        if (r === 'sprava' && !typing && !S.dirty) render();
+        else $('#tab-admin').innerHTML = 'Správa' + (S.inbox.length ? ' <span class="dot">' + S.inbox.length + '</span>' : '');
+      });
+      return;
+    }
+    if (typing) return;
     refresh();
   }
+  $('#view').addEventListener('input', function () { S.dirty = true; });
   document.addEventListener('visibilitychange', bgRefresh);
   setInterval(bgRefresh, 30000);
   (async function () {
