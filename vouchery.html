@@ -132,7 +132,7 @@ const d=new Date(),y=new Date(d.getFullYear(),d.getMonth()+6,d.getDate());
 const iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
 $('valid').value=iso(y);$('head').value='Epit trénink';
 $('terms').value='Voucher je nepřenosný na hotovost a nelze ho vrátit. Platí do uvedeného data. Vybavení (kombinéza, helma, chrániče) je v ceně. Termín je potřeba rezervovat předem podle volné kapacity.';
-$('how').value='Vyber si termín tréninku a rezervuj si místo. Při rezervaci uveď číslo poukazu. Voucher si vezmi s sebou na trénink.';
+$('how').value='Zavolej nebo napiš mi a domluvíme termín tréninku. Při domluvě uveď číslo poukazu. Voucher si vezmi s sebou na trénink.';
 function setType(){const t=T[$('type').value];$('claim').value=t.c;$('claimHl').value=t.h;$('sub').value=t.s}
 setType();
 const fmt=s=>{if(!s)return'';const[a,b,c]=s.split('-');return +c+'. '+ +b+'. '+a};
@@ -155,7 +155,7 @@ function render(){
    '<div class="tag">'+esc($('tag').value)+'</div></div>'+
    '<div class="claim">'+esc($('claim').value)+'<em>'+esc($('claimHl').value)+'</em><small>'+esc($('sub').value)+'</small></div></section>';
   if($('backOn').checked) h+='<section class="v back'+cls+'">'+(th?'<img class="serba" alt="" src="'+SERBA+'">':'')+'<div class="dots t"></div><div class="dots b"></div>'+
-   '<div><h2>Jak uplatnit</h2><p>'+esc($('how').value)+'</p><p>Číslo poukazu: <b>'+esc(code)+'</b></p></div>'+
+   '<div><h2>Jak uplatnit</h2><p>'+esc($('how').value)+'</p><p>Tel.: <b style="font-size:13pt">728 107 986</b><br>Číslo poukazu: <b>'+esc(code)+'</b></p></div>'+
    '<div><h2>Podmínky</h2><p>'+esc($('terms').value)+'</p></div><div class="qr">'+QR+'<span>Víc o trénincích<b>serbousek.eu</b></span></div>'+logo+'</section>';
  }
  $('out').innerHTML=h;
