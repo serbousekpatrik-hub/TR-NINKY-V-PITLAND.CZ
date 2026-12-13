@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faktura za voucher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Quicksand:wght@500;600;700&display=swap">
+<style>
+:root{--ink:#0d0f11;--red:#e3141b;--muted:#5b6570;--line:#d5dade;--bg:#eceef0;
+--disp:"Anton","Impact","Arial Narrow",sans-serif;--body:"Quicksand",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body)}
+.app{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:24px;padding:24px;max-width:1400px;margin:0 auto}
+@media(max-width:1100px){.app{grid-template-columns:minmax(0,1fr)}}
+form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:10px;align-self:start}
+form h1{font:400 1.9rem/1 var(--disp);text-transform:uppercase;margin:0}
+form h2{font:700 1rem/1.2 var(--body);margin:10px 0 0;border-top:1px solid var(--line);padding-top:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;font-weight:700;color:var(--muted)}
+label.cb{flex-direction:row;align-items:center;gap:8px}label.cb input{width:auto}
+input,textarea{font:inherit;font-size:16px;font-weight:500;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;width:100%}
+textarea{min-height:64px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:700 16px var(--body);cursor:pointer;border-radius:8px;padding:11px 16px;border:0;background:var(--ink);color:#fff}
+button.sec{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+button:disabled{opacity:.6;cursor:wait}
+.hint{font-size:.85rem;color:var(--muted);margin:0}
+.sheet-wrap{overflow-x:auto}
+/* A4 */
+.inv{width:210mm;min-height:297mm;background:#fff;margin:0 auto;padding:16mm 16mm 14mm;box-shadow:0 6px 24px rgba(0,0,0,.18);position:relative;font-size:10pt;line-height:1.45}
+.inv .bar{position:absolute;left:0;top:0;bottom:0;width:4mm;background:var(--red)}
+.inv .bar::after{content:"";position:absolute;left:5.5mm;top:0;bottom:0;width:1mm;background:var(--red)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm}
+.top h2{font:400 30pt/1 var(--disp);text-transform:uppercase;margin:0}
+.top .no{font:700 12pt var(--body);margin-top:2mm}
+.brand{text-align:right}
+.brand b{font:400 20pt/1 var(--disp);letter-spacing:.03em;display:block}
+.brand b::after{content:"";display:block;height:1mm;background:var(--red);margin-top:1mm;transform:skewX(-20deg)}
+.brand small{display:block;font-size:7.5pt;letter-spacing:.16em;margin-top:1.5mm;font-weight:600}
+.parties{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin:12mm 0 8mm}
+.parties h3,.meta h3{font:700 7.5pt var(--body);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:0 0 2mm}
+.parties p{margin:0;white-space:pre-line}
+.parties .nm{font-weight:700;font-size:11pt}
+.meta{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm;border-top:1.5pt solid var(--ink);border-bottom:1px solid var(--line);padding:4mm 0;margin-bottom:8mm}
+.meta div b{display:block;font-size:10.5pt}
+table{width:100%;border-collapse:collapse}
+th{font:700 7.5pt var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);text-align:left;border-bottom:1.5pt solid var(--ink);padding:2mm 0}
+td{padding:3mm 0;border-bottom:1px solid var(--line);vertical-align:top}
+th.r,td.r{text-align:right}
+.sum{display:flex;justify-content:space-between;align-items:flex-end;margin-top:8mm;gap:10mm}
+.pay{display:flex;gap:5mm;align-items:center}
+.pay .qr{width:32mm;height:32mm}
+.pay .qr img,.pay .qr canvas{width:32mm!important;height:32mm!important}
+.pay small{display:block;font-size:7.5pt;color:var(--muted);font-weight:600}
+.total{text-align:right}
+.total small{font:700 7.5pt var(--body);text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.total b{display:block;font:400 26pt/1.1 var(--disp);color:var(--red)}
+.note{margin-top:10mm;font-size:9pt;color:var(--muted);white-space:pre-line}
+.foot{position:absolute;left:16mm;right:16mm;bottom:12mm;font-size:8pt;color:var(--muted);display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:3mm}
+.empty{color:#b8bec4}
+@media print{
+ @page{size:A4;margin:0}
+ body{background:none}form{display:none}.app{display:block;padding:0}
+ .inv{box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<form id="f" autocomplete="off">
+  <h1>Faktura</h1>
+  <h2>Dodavatel (tvoje údaje, zapamatují se)</h2>
+  <label>Jméno / firma<input id="sName"></label>
+  <label>Adresa<textarea id="sAddr"></textarea></label>
+  <div class="row"><label>IČO<input id="sIco"></label><label>DIČ<input id="sDic" placeholder="jen plátce DPH"></label></div>
+  <label>Číslo účtu<input id="sAcc" placeholder="123456789/0800"></label>
+  <label class="cb"><input type="checkbox" id="sVat"> Jsem plátce DPH</label>
+  <label>Zápis v rejstříku<input id="sReg" placeholder="např. Fyzická osoba zapsaná v živnostenském rejstříku"></label>
+  <label>E-mail / telefon<input id="sContact" value="tel.: 728 107 986"></label>
+  <h2>Odběratel</h2>
+  <label>Jméno / firma<input id="cName"></label>
+  <label>Adresa<textarea id="cAddr"></textarea></label>
+  <div class="row"><label>IČO<input id="cIco"></label><label>DIČ<input id="cDic"></label></div>
+  <h2>Faktura</h2>
+  <div class="row"><label>Číslo faktury<input id="no"></label><label>Splatnost (dní)<input id="due" type="number" min="0" value="14"></label></div>
+  <div class="row"><label>Datum vystavení<input id="issued" type="date"></label><label>Způsob úhrady<input id="method" value="Bankovní převod"></label></div>
+  <label>Položka<input id="item" value="Dárkový voucher – 2H tréninku s Paťasem"></label>
+  <div class="row"><label>Číslo voucheru<input id="code" value="SRB-2612-001"></label><label>Počet<input id="qty" type="number" min="1" value="1"></label></div>
+  <div class="row"><label>Cena za kus (Kč)<input id="price" type="number" min="0" step="1" value="4200"></label><label>Sazba DPH (%)<input id="vatRate" type="number" value="21"></label></div>
+  <label>Poznámka<textarea id="note">Děkuji za nákup. Voucher je platný půl roku od vystavení.</textarea></label>
+  <div class="row"><button type="button" id="pdf">Stáhnout PDF</button><button type="button" id="print" class="sec">Tisk</button></div>
+  <p class="hint">Údaje dodavatele se ukládají jen v tomhle prohlížeči. Číslo faktury se po stažení PDF samo posune o jedna. QR platba se zobrazí, jakmile vyplníš účet a cenu.</p>
+</form>
+<div class="sheet-wrap"><section class="inv" id="inv"></section></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='serba-faktura-v1',SUP=['sName','sAddr','sIco','sDic','sAcc','sReg','sContact'];
+let store={};try{store=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+SUP.forEach(k=>{if(store[k]!=null)$(k).value=store[k]});
+if(store.sVat!=null)$('sVat').checked=store.sVat;
+const d=new Date(),iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+$('issued').value=iso(d);
+const yr=d.getFullYear(),last=store.lastNo&&String(store.lastNo).startsWith(String(yr))?+store.lastNo:yr*1000;
+$('no').value=String(last+1);
+function save(){SUP.forEach(k=>store[k]=$(k).value);store.sVat=$('sVat').checked;try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}}
+const fmtD=s=>{if(!s)return'';const[a,b,c]=s.split('-');return +c+'. '+ +b+'. '+a};
+const money=n=>n.toLocaleString('cs-CZ',{minimumFractionDigits:2,maximumFractionDigits:2})+' Kč';
+// české číslo účtu -> IBAN
+function toIban(acc){
+ acc=acc.replace(/\s+/g,'').toUpperCase();
+ if(/^CZ\d{22}$/.test(acc))return acc;
+ const m=acc.match(/^(?:(\d{1,6})-)?(\d{2,10})\/(\d{4})$/);if(!m)return'';
+ const bban=m[3]+(m[1]||'').padStart(6,'0')+m[2].padStart(10,'0');
+ const chk=98n-(BigInt(bban+'123500')%97n);
+ return 'CZ'+String(chk).padStart(2,'0')+bban;
+}
+function render(){
+ save();
+ const vat=$('sVat').checked,rate=+$('vatRate').value||0,qty=Math.max(1,+$('qty').value||1),price=+$('price').value||0;
+ const base=qty*price,tax=vat?Math.round(base*rate)/100:0,total=base+tax;
+ const iss=$('issued').value,dd=iss?new Date(iss+'T12:00'):new Date();dd.setDate(dd.getDate()+(+$('due').value||0));
+ const no=$('no').value.trim(),iban=toIban($('sAcc').value);
+ const blank=(v,ph)=>v?esc(v):'<span class="empty">'+ph+'</span>';
+ const item=$('item').value+($('code').value?' ('+$('code').value+')':'');
+ let rows='<tr><td>'+esc(item)+'</td><td class="r">'+qty+'</td><td class="r">'+(price?money(price):'<span class="empty">cena</span>')+'</td>'+(vat?'<td class="r">'+rate+' %</td>':'')+'<td class="r">'+money(base)+'</td></tr>';
+ $('inv').innerHTML='<div class="bar"></div>'+
+  '<div class="top"><div><h2>Faktura</h2><div class="no">č. '+blank(no,'číslo')+'</div>'+(vat?'<div>Daňový doklad</div>':'')+'</div>'+
+  '<div class="brand"><b>#SERBA37</b><small>TRÉNINK V pitland.cz</small></div></div>'+
+  '<div class="parties"><div><h3>Dodavatel</h3><p class="nm">'+blank($('sName').value,'Tvoje jméno')+'</p><p>'+blank($('sAddr').value,'Adresa')+'</p><p>IČO: '+blank($('sIco').value,'—')+($('sDic').value?'<br>DIČ: '+esc($('sDic').value):'')+'</p><p>'+esc($('sContact').value)+'</p></div>'+
+  '<div><h3>Odběratel</h3><p class="nm">'+blank($('cName').value,'Jméno odběratele')+'</p><p>'+blank($('cAddr').value,'Adresa')+'</p>'+($('cIco').value?'<p>IČO: '+esc($('cIco').value)+($('cDic').value?'<br>DIČ: '+esc($('cDic').value):'')+'</p>':'')+'</div></div>'+
+  '<div class="meta"><div><h3>Vystaveno</h3><b>'+fmtD(iss)+'</b></div><div><h3>Splatnost</h3><b>'+fmtD(iso(dd))+'</b></div><div><h3>Úhrada</h3><b>'+esc($('method').value)+'</b></div><div><h3>Var. symbol</h3><b>'+esc(no.replace(/\D/g,''))+'</b></div></div>'+
+  '<table><thead><tr><th>Položka</th><th class="r">Počet</th><th class="r">Cena/ks</th>'+(vat?'<th class="r">DPH</th>':'')+'<th class="r">Celkem</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+  (vat?'<table style="margin-top:4mm;width:60%;margin-left:auto"><tr><td>Základ</td><td class="r">'+money(base)+'</td></tr><tr><td>DPH '+rate+' %</td><td class="r">'+money(tax)+'</td></tr></table>':'')+
+  '<div class="sum"><div class="pay">'+(iban&&total?'<div class="qr" id="qr"></div>':'')+'<div><small>Číslo účtu</small><b>'+blank($('sAcc').value,'—')+'</b>'+(iban?'<small style="margin-top:1mm">IBAN: '+iban.replace(/(.{4})/g,'$1 ').trim()+'</small>':'')+(iban&&total?'<small style="margin-top:1mm">QR platba</small>':'')+'</div></div>'+
+  '<div class="total"><small>Celkem k úhradě</small><b>'+money(total)+'</b></div></div>'+
+  '<div class="note">'+(vat?'':'Nejsem plátce DPH.\n')+esc($('note').value)+'</div>'+
+  '<div class="foot"><span>'+esc($('sReg').value)+'</span><span>serbousek.eu</span></div>';
+ if(iban&&total&&window.QRCode){
+  const msg=('Faktura '+no).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\*/g,'').slice(0,60);
+  const spd='SPD*1.0*ACC:'+iban+'*AM:'+total.toFixed(2)+'*CC:CZK*X-VS:'+no.replace(/\D/g,'').slice(0,10)+'*MSG:'+msg;
+  new QRCode($('qr'),{text:spd,width:256,height:256,correctLevel:QRCode.CorrectLevel.M});
+ }
+}
+$('f').addEventListener('input',render);
+$('print').addEventListener('click',()=>{try{window.print()}catch(e){}});
+$('pdf').addEventListener('click',async()=>{
+ const btn=$('pdf'),old=btn.textContent;btn.disabled=true;btn.textContent='Připravuji PDF…';
+ try{
+  if(!window.html2canvas||!window.jspdf)throw new Error('Knihovny pro PDF se nenačetly.');
+  await document.fonts.ready;
+  const el=$('inv'),c=await html2canvas(el,{scale:2.5,backgroundColor:'#ffffff',logging:false});
+  const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+  doc.addImage(c.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297);
+  doc.save('faktura-'+$('no').value.trim()+'.pdf');
+  store.lastNo=$('no').value.trim();save();$('no').value=String((+store.lastNo||0)+1);render();
+ }catch(e){btn.textContent='Chyba: '+e.message;await new Promise(r=>setTimeout(r,4000))}
+ finally{btn.disabled=false;btn.textContent=old}
+});
+window.addEventListener('load',render);
+render();
+}
+</script>
+</body>
+</html>
