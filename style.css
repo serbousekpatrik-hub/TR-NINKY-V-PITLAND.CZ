@@ -102,3 +102,6 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .card.inbox{border-left:6px solid var(--kerb);background:#fff8e1}
 .pill.new{background:var(--kerb);color:#fff}
 .card.inbox .lead{margin:6px 0 0}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-family:var(--display);font-weight:700;border-radius:10px;padding:10px 18px}
+a.btn.primary{background:#25d366;color:#fff}
+.share-preview{white-space:pre-wrap;font:inherit;font-size:.92rem;background:var(--bg);border-radius:8px;padding:10px 12px;margin:0}

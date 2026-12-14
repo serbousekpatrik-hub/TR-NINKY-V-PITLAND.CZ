@@ -198,7 +198,7 @@
   }
 
   // ---------- state ----------
-  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, inbox: [], dirty: false, open: {}, editing: null, peopleFor: null, people: [] };
+  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, shareDays: 2, inbox: [], dirty: false, open: {}, editing: null, peopleFor: null, people: [] };
 
   async function refresh() {
     try {
@@ -411,6 +411,7 @@
     if (!S.isAdmin) return '<div class="empty">Správa je jen pro trenéra. Přihlas se v záložce <a href="#ucet">Účet</a> trenérským účtem.</div>';
     var h = '<div class="actions" style="justify-content:space-between"><span class="hint">Přihlášen: ' + esc(S.adminEmail) + '</span><button class="small" data-act="logout">Odhlásit</button></div>';
     h += inboxBox();
+    h += shareBox();
     var editing = S.editing && S.list.filter(function (t) { return t.id === S.editing; })[0];
     h += editing ? trainingForm(editing) : trainingForm(null);
     h += '<div class="day">Vypsané tréninky</div>';
@@ -431,6 +432,28 @@
         S.ratings.map(function (r) { return '<li><div><b>' + esc(r.name) + '</b> ' + starsHtml(r.stars) + '<small>' + esc(r.title || 'Trénink') + ', ' + esc(fmtDayShort.format(new Date(r.starts_at))) + '</small>' + (r.comment ? '<span class="desc">„' + esc(r.comment) + '“</span>' : '') + '</div></li>'; }).join('') + '</ul></div>';
     }
     return h;
+  }
+  function placesWord(n) { return n === 1 ? 'volné místo' : n < 5 ? 'volná místa' : 'volných míst'; }
+  function shareText(days) {
+    var now = Date.now(), until = now + days * 864e5;
+    var list = S.list.filter(function (t) { var st = new Date(t.starts_at).getTime(); return !t.cancelled && st > now && st <= until && free(t) > 0; });
+    if (!list.length) return '';
+    var link = location.href.split('#')[0];
+    return '🏍️ Volná místa v Pitlandu\n\n' + list.map(function (t) {
+      var dl = dayLabel(t.starts_at);
+      return '📅 ' + dl.charAt(0).toUpperCase() + dl.slice(1) + ', ' + timeRange(t) + '\n' + (t.title || 'Trénink') + (t.coach ? ' (' + t.coach + ')' : '') + ': ještě ' + free(t) + ' ' + placesWord(free(t));
+    }).join('\n\n') + '\n\nPřihlas se jedním ťuknutím tady: ' + link;
+  }
+  function shareBox() {
+    var opts = [[1, 'Zítra'], [2, '2 dny'], [7, 'Týden']];
+    var h = '<div class="day" id="pozvat">Pozvat skupinu na volná místa</div><div class="box">' +
+      '<div class="chips">' + opts.map(function (o) { return '<button class="chip' + (S.shareDays === o[0] ? ' on' : '') + '" data-act="share-days" data-d="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    var txt = shareText(S.shareDays);
+    if (!txt) return h + '<p class="hint">V tomhle období není žádný trénink s volným místem.</p></div>';
+    return h + '<pre class="share-preview">' + esc(txt) + '</pre>' +
+      '<div class="actions"><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(txt) + '">Poslat do WhatsAppu</a>' +
+      '<button class="small" data-act="share-copy">Zkopírovat text</button></div>' +
+      '<p class="hint">Otevře se WhatsApp, vybereš skupinu a dáš Odeslat.</p></div>';
   }
   function inboxBox() {
     var n = S.inbox.length;
@@ -537,6 +560,12 @@
           try { await api.deleteTraining(t.id); toast('Trénink smazán.'); } catch (e) { toast(errText(e)); }
           if (S.editing === t.id) S.editing = null;
           return refresh();
+        }
+        if (act === 'share-days') { S.shareDays = parseInt(b.getAttribute('data-d'), 10) || 2; return render(); }
+        if (act === 'share-copy') {
+          var tx = shareText(S.shareDays);
+          try { await navigator.clipboard.writeText(tx); toast('Text zkopírovaný, vlož ho do skupiny.'); } catch (e) { toast('Kopírování nejde, použij tlačítko WhatsApp.'); }
+          return;
         }
         if (act === 'seen' || act === 'seen-all') {
           b.disabled = true;
