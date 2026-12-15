@@ -268,7 +268,7 @@
     var me = S.profile || store('me') || {};
     var started = new Date(t.starts_at) <= new Date();
     var h = '<article class="card' + (t.my_booking ? ' mine' : '') + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '">' +
-      '<div class="row"><div>' + (t.type ? '<span class="type">' + esc(t.type) + '</span>' : '') + '<h2>' + esc(t.title || 'Trénink') + '</h2></div>' +
+      '<div class="row"><div>' + '<span class="type">' + normType(t.type) + '</span>' + '<h2>' + esc(t.title || 'Trénink') + '</h2></div>' +
       '</div>' + whenBox(t) +
       '<div class="meta">' + (t.coach ? '<span>Trenér: <b>' + esc(t.coach) + '</b></span>' : '') + (t.price ? '<span>' + esc(t.price) + '</span>' : '') + '</div>' +
       (t.note ? '<p class="desc">' + esc(t.note) + '</p>' : '') +
@@ -283,17 +283,20 @@
     return h + '</div></article>';
   }
 
+  var TYPES = ['Epit', 'Trialka'];
+  function normType(ty) { return /^tri/i.test(ty || '') ? 'Trialka' : 'Epit'; }
   function viewSchedule() {
     var h = '<p class="lead">' + (S.signedIn && S.profile ? 'Ahoj ' + esc(S.profile.name.split(' ')[0]) + '! Na trénink se přihlásíš jedním tlačítkem.' : 'Vyber si trénink a přihlas se. Uvidíš, kdo jede s tebou.') + '</p>';
     if (CFG.contactNote) h += '<span class="note-pill"><i></i>' + esc(CFG.contactNote) + '</span>';
     if (!S.loaded) return h + '<div class="empty">Načítám tréninky…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '<br><br><button class="small" data-act="reload">Zkusit znovu</button></div>';
-    var types = []; S.list.forEach(function (t) { if (t.type && types.indexOf(t.type) < 0) types.push(t.type); });
-    if (types.length > 1) {
+    var types = TYPES;
+    if (S.filter && types.indexOf(S.filter) < 0) S.filter = '';
+    {
       h += '<div class="chips" role="tablist"><button class="chip' + (!S.filter ? ' on' : '') + '" data-filter="">Vše</button>' +
         types.map(function (ty) { return '<button class="chip' + (S.filter === ty ? ' on' : '') + '" data-filter="' + esc(ty) + '">' + esc(ty) + '</button>'; }).join('') + '</div>';
     }
-    var list = S.list.filter(function (t) { return !t.cancelled || t.my_booking; }).filter(function (t) { return !S.filter || t.type === S.filter; });
+    var list = S.list.filter(function (t) { return !t.cancelled || t.my_booking; }).filter(function (t) { return !S.filter || normType(t.type) === S.filter; });
     if (!list.length) return h + '<div class="empty">Zatím nejsou vypsané žádné tréninky. Mrkni sem později.</div>';
     var last = '';
     list.forEach(function (t) { var k = dayKey(t.starts_at); if (k !== last) { h += '<div class="day">' + esc(dayLabel(t.starts_at)) + '</div>'; last = k; } h += card(t); });
@@ -327,7 +330,7 @@
   function historyCard(x) {
     var d = new Date(x.starts_at);
     var h = '<article class="card hist" data-b="' + esc(x.booking_id) + '">' +
-      '<div class="row"><div>' + (x.type ? '<span class="type">' + esc(x.type) + '</span>' : '') + '<h2>' + esc(x.title || 'Trénink') + '</h2></div></div>' +
+      '<div class="row"><div>' + '<span class="type">' + normType(x.type) + '</span>' + '<h2>' + esc(x.title || 'Trénink') + '</h2></div></div>' +
       '<div class="meta"><span><b>' + esc(fmtWd.format(d)) + ' ' + esc(fmtDM.format(d)) + '</b></span><span>' + esc(timeRange(x)) + '</span>' + (x.coach ? '<span>Trenér: <b>' + esc(x.coach) + '</b></span>' : '') + '</div>';
     if (x.cancelled) return h + '<p class="hint">Trénink byl zrušený.</p></article>';
     if (S.rateOpen === x.booking_id) {
@@ -355,7 +358,7 @@
       '<label>Míst<input id="tf-cap" type="number" min="1" max="200" required value="' + esc(t.capacity) + '"></label>' +
       '<label>Od<input id="tf-start" type="time" required value="' + esc(s.time) + '"></label>' +
       '<label>Do<input id="tf-end" type="time" required value="' + esc(e.time) + '"></label>' +
-      '<label>Typ<input id="tf-type" list="dl-type" value="' + esc(t.type) + '" placeholder="Trial, Okruh…"></label>' +
+      '<label>Typ<select id="tf-type">' + TYPES.map(function (ty) { return '<option' + (normType(t.type) === ty ? ' selected' : '') + '>' + ty + '</option>'; }).join('') + '</select></label>' +
       '<label>Trenér<input id="tf-coach" list="dl-coach" value="' + esc(t.coach) + '"></label>' +
       '<label class="full">Cena<input id="tf-price" value="' + esc(t.price) + '" placeholder="např. 600 Kč na místě"></label>' +
       '<label class="full">Popis<textarea id="tf-note">' + esc(t.note) + '</textarea></label>' +
@@ -417,7 +420,7 @@
     h += '<div class="day">Vypsané tréninky</div>';
     if (!S.list.length) h += '<div class="empty">Zatím žádné. Přidej první trénink formulářem nahoře.</div>';
     S.list.forEach(function (t) {
-      h += '<article class="card' + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '"><div class="row"><div>' + (t.type ? '<span class="type">' + esc(t.type) + '</span>' : '') +
+      h += '<article class="card' + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '"><div class="row"><div>' + '<span class="type">' + normType(t.type) + '</span>' +
         '<h2>' + esc(t.title || 'Trénink') + '</h2></div></div>' + whenBox(t) +
         '<div class="actions">' + pill(t) + '<button class="small" data-act="people">' + (S.peopleFor === t.id ? 'Skrýt přihlášené' : 'Přihlášení (' + t.booked + ')') + '</button><button class="small" data-act="edit">Upravit</button><button class="small danger" data-act="delete">Smazat</button></div>';
       if (S.peopleFor === t.id) h += peopleBox(t);
@@ -462,7 +465,7 @@
     h += '<p class="hint">Až si rezervaci zapíšeš, odklikni ji tlačítkem Zapsáno.</p>';
     S.inbox.forEach(function (x) {
       var st = new Date(x.starts_at), en = new Date(x.ends_at);
-      h += '<article class="card inbox" data-b="' + esc(x.booking_id) + '"><div class="row"><div>' + (x.type ? '<span class="type">' + esc(x.type) + '</span>' : '') +
+      h += '<article class="card inbox" data-b="' + esc(x.booking_id) + '"><div class="row"><div>' + '<span class="type">' + normType(x.type) + '</span>' +
         '<h2>' + esc(x.name) + (x.seats > 1 ? ' (' + x.seats + ' místa)' : '') + '</h2></div><span class="pill new">Nová</span></div>' +
         '<p class="lead"><b>' + esc(x.title || 'Trénink') + '</b><br>' + esc(dayLabel(x.starts_at)) + ', ' + esc(fmtTime.format(st)) + '–' + esc(fmtTime.format(en)) + '</p>' +
         '<p class="hint">' + (x.phone ? 'Tel. <a href="tel:' + esc(x.phone.replace(/\s+/g, '')) + '">' + esc(x.phone) + '</a> · ' : '') + 'rezervace ' + esc(fmtDayShort.format(new Date(x.created_at))) + ' v ' + esc(fmtTime.format(new Date(x.created_at))) +
