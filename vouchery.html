@@ -78,6 +78,9 @@ button{font:700 16px var(--body);cursor:pointer;border-radius:8px;padding:11px 1
 .qr span{font-size:8pt;font-weight:600;color:#c3c9cf}.qr b{display:block;font-size:11pt;color:#fff}
 .serba{position:absolute;left:50%;top:50%;height:84mm;transform:translate(-50%,-50%);opacity:.22;pointer-events:none}
 .back>div:not(.qr):not(.logo){position:relative}
+.sec-h{font:700 1rem/1.2 var(--body);margin:8px 0 0;border-top:1px solid var(--line);padding-top:12px}
+details{font-size:.9rem}summary{cursor:pointer;font-weight:700;color:var(--muted);padding:4px 0}details label{margin-top:8px}
+.ok{color:#1f8a4c!important}.bad{color:#c0392b!important}
 @media print{
  @page{size:210mm 99mm;margin:0}
  body{background:none}
@@ -104,12 +107,27 @@ button{font:700 16px var(--body);cursor:pointer;border-radius:8px;padding:11px 1
     <label>Počet kusů<input id="count" type="number" min="1" max="50" value="1"></label>
     <label>První číslo<input id="start" type="number" min="1" value="1"></label>
   </div>
+  <h2 class="sec-h">Do evidence</h2>
+  <div class="row">
+    <label>Kupující<input id="buyer" placeholder="kdo voucher koupil"></label>
+    <label>Kontakt kupujícího<input id="contact" placeholder="tel. nebo e-mail"></label>
+  </div>
+  <div class="row">
+    <label>Cena (Kč)<input id="price" type="number" min="0" value="4200"></label>
+    <label>Faktura č.<input id="invoice" placeholder="např. 261202"></label>
+  </div>
+  <label>Poznámka<input id="vnote"></label>
+  <details id="sync"><summary>Napojení na Google tabulku</summary>
+    <label>Adresa webové aplikace<input id="gsUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label>Klíč<input id="gsKey"></label>
+    <p class="hint" id="gsState">Nenapojeno.</p>
+  </details>
   <label>Hashtag<input id="tag" value="#TrénujKomplexně"></label>
   <label class="cb"><input type="checkbox" id="backOn" checked> Tisknout i zadní stranu s podmínkami</label>
   <label>Podmínky (zadní strana)<textarea id="terms"></textarea></label>
   <label>Jak uplatnit (zadní strana)<textarea id="how"></textarea></label>
   <div class="row"><button type="button" id="pdf">Stáhnout PDF</button><button type="button" id="print" class="sec">Tisk</button></div>
-  <p class="hint">Formát DL (210 × 99 mm). Každý kus má vlastní číslo poukazu, zapiš si je do evidence. „Stáhnout PDF“ uloží hotový soubor rovnou do počítače nebo telefonu. Při tisku přes „Tisk“ vypni okraje a zapni „Grafika pozadí“. Zadní strana jde hned za přední, takže tiskni oboustranně.</p>
+  <p class="hint">Formát DL (210 × 99 mm). Každý kus má vlastní číslo poukazu. Po stažení PDF se voucher sám zapíše do Google tabulky (je-li napojená) a číslo se posune. „Stáhnout PDF“ uloží hotový soubor rovnou do počítače nebo telefonu. Při tisku přes „Tisk“ vypni okraje a zapni „Grafika pozadí“. Zadní strana jde hned za přední, takže tiskni oboustranně.</p>
 </form>
 <div class="sheets" id="out"></div>
 </div>
@@ -178,9 +196,34 @@ $('pdf').addEventListener('click',async()=>{
   }
   const first=(document.querySelector('.f:nth-of-type(2) div')||{}).textContent||'voucher';
   doc.save('voucher-'+first.trim()+'.pdf');
+  try{const rec=await gsRecord();if(rec){gsMsg('Zapsáno do tabulky: '+rec,'ok');btn.textContent='Zapsáno do evidence';await new Promise(r=>setTimeout(r,2500))}}catch(e){gsMsg('Zápis do tabulky selhal: '+e.message,'bad')}
  }catch(e){btn.textContent='Chyba: '+e.message;await new Promise(r=>setTimeout(r,4000))}
  finally{btn.disabled=false;btn.textContent=old}
 });
+// ---- evidence v Google tabulce ----
+const GS='serba-evidence-v1';let gs={};try{gs=JSON.parse(localStorage.getItem(GS)||'{}')}catch(e){}
+$('gsUrl').value=gs.url||'';$('gsKey').value=gs.key||'';
+const prefix=()=>'SRB-'+String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0');
+function gsSave(){gs.url=$('gsUrl').value.trim();gs.key=$('gsKey').value.trim();try{localStorage.setItem(GS,JSON.stringify(gs))}catch(e){}}
+function gsMsg(t,c){const el=$('gsState');el.textContent=t;el.className='hint'+(c?' '+c:'')}
+async function gsNext(){
+ if(!gs.url){gsMsg('Nenapojeno. Čísla se počítají ručně.');return}
+ gsMsg('Načítám poslední číslo z tabulky…');
+ try{const r=await fetch(gs.url+'?prefix='+encodeURIComponent(prefix())+'&key='+encodeURIComponent(gs.key));const j=await r.json();
+  if(!j.ok)throw new Error(j.error||'odmítnuto');$('start').value=j.next;render();gsMsg('Napojeno. Další volné číslo: '+prefix()+'-'+String(j.next).padStart(3,'0'),'ok')}
+ catch(e){gsMsg('Tabulka neodpovídá: '+e.message,'bad')}
+}
+async function gsRecord(){
+ if(!gs.url)return'';
+ const n=Math.max(1,Math.min(50,+$('count').value||1)),st=Math.max(1,+$('start').value||1),items=[];
+ for(let i=0;i<n;i++)items.push({code:prefix()+'-'+String(st+i).padStart(3,'0'),to:$('to').value,buyer:$('buyer').value,contact:$('contact').value,
+  valid:$('valid').value,training:T[$('type').value].n,price:+$('price').value||'',invoice:$('invoice').value,note:$('vnote').value});
+ await fetch(gs.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:gs.key,items})});
+ $('start').value=st+n;render();
+ return items.map(x=>x.code).join(', ');
+}
+['gsUrl','gsKey'].forEach(id=>$(id).addEventListener('change',()=>{gsSave();gsNext()}));
+gsNext();
 render();
 }
 </script>
