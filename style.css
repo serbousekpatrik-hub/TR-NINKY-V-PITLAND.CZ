@@ -117,17 +117,15 @@ body.dark{
 }
 body.dark::before{
   background:
-    radial-gradient(ellipse at 50% -10%,rgba(242,183,5,.16),transparent 55%),
-    linear-gradient(rgba(9,11,14,.86),rgba(9,11,14,.93)),
-    url("img/pozadi-roadracer37.jpg") center top/cover no-repeat,
-    #0b0d10;
+    radial-gradient(ellipse at 50% -10%,rgba(242,183,5,.12),transparent 55%),
+    radial-gradient(ellipse at 50% 120%,rgba(0,0,0,.55),transparent 60%),
+    url("img/asfalt.jpg") center top/512px 512px repeat,
+    #1c1e21;
 }
 /* jemná zrnitost asfaltu + závodní stopa po straně */
-body.dark::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.55;
+body.dark::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.8;
   background:
-    linear-gradient(100deg,transparent 0 8%,rgba(255,255,255,.05) 8% 8.6%,transparent 8.6% 91.4%,rgba(255,255,255,.05) 91.4% 92%,transparent 92%),
-    repeating-radial-gradient(circle at 17% 23%,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),
-    repeating-radial-gradient(circle at 71% 64%,rgba(0,0,0,.35) 0 1px,transparent 1px 4px)}
+    linear-gradient(100deg,transparent 0 8%,rgba(255,255,255,.05) 8% 8.6%,transparent 8.6% 91.4%,rgba(255,255,255,.05) 91.4% 92%,transparent 92%)}
 body.dark .top{background:#07090b;color:#fff;box-shadow:0 2px 0 rgba(242,183,5,.35)}
 body.dark .top h1{color:#fff}
 body.dark .tabs{background:rgba(10,12,15,.96);border-top:1px solid #23292f;backdrop-filter:blur(8px)}
