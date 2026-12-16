@@ -170,3 +170,24 @@ body.dark .star-btn.on,body.dark .stars .on{color:var(--accent)}
 body.dark .sheet-bg{background:rgba(0,0,0,.65)}
 .theme-btn{margin-left:auto;min-height:36px;min-width:36px;padding:4px 8px;border:1.5px solid rgba(255,255,255,.35);color:#fff;background:transparent;font-size:1.05rem;border-radius:8px}
 body.dark .theme-btn{border-color:rgba(242,183,5,.5);color:var(--accent)}
+
+/* Tmavý podklad, ale dlaždice tréninků bílé (přání 16. 12.) */
+body.dark .card{
+  --surface:#fff; --ink:#15191e; --muted:#5b6570; --line:#d5dade;
+  --ok:#1f8a4c; --warn:#b86e00; --kerb:#d23b2a;
+  --seat-free:#fff; --seat-taken:#15191e;
+  background:#fff;color:var(--ink);border:1px solid #fff;border-top:5px solid var(--accent);
+  box-shadow:0 12px 28px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06)}
+body.dark .card.mine{box-shadow:0 0 0 3px var(--accent),0 0 24px rgba(242,183,5,.35),0 12px 28px rgba(0,0,0,.6)}
+body.dark .card.inbox{background:#fff8e1;border-left:6px solid var(--kerb)}
+body.dark .card button,body.dark .card .btn{border-color:var(--ink);color:var(--ink)}
+body.dark .card button.primary{color:var(--accent-ink);border-color:var(--accent);box-shadow:none}
+body.dark .card button.danger{color:var(--kerb);border-color:var(--kerb)}
+body.dark .card a{color:#1f5fbf}
+body.dark .card .seat{border-color:var(--ink)}
+body.dark .card .seat.t{background:var(--ink);border-color:var(--ink)}
+body.dark .card .when>div{border-color:#15191e}
+body.dark .card input,body.dark .card select,body.dark .card textarea{background:#f3f1ea;border-color:#d5dade;color:#15191e}
+body.dark .card .people li,body.dark .card .share-preview,body.dark .card .star-btn{background:#f3f1ea}
+body.dark .card .stars,body.dark .card .star-btn{color:#c9ccd1}
+body.dark .card .stars .on,body.dark .card .star-btn.on{color:var(--accent)}
