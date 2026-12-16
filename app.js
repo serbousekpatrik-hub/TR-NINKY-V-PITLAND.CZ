@@ -692,6 +692,13 @@
   }
   if (CFG.title) { $('#app-title').textContent = CFG.title; document.title = CFG.title; }
   $('#mode-badge').hidden = !DEMO;
+  function setThemeBtn() { $('#theme-btn').textContent = document.body.classList.contains('dark') ? '☀' : '☾'; }
+  setThemeBtn();
+  $('#theme-btn').onclick = function () {
+    var dark = document.body.classList.toggle('dark');
+    store('tema', dark ? 'tmave' : 'svetle'); setThemeBtn();
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#07090b' : '#15191e';
+  };
   window.addEventListener('hashchange', function () { closeSheet(); render(); window.scrollTo(0, 0); });
   // Background refresh only redraws the list views, never a page with a form being filled in.
   function bgRefresh() {

@@ -16,11 +16,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<script>try{var m=(location.search.match(/[?&]tema=(tmave|svetle)/)||[])[1];if(m)localStorage.setItem("pitland:tema",JSON.stringify(m));if(JSON.parse(localStorage.getItem("pitland:tema")||"null")==="tmave")document.body.classList.add("dark")}catch(e){}</script>
 <header class="top">
   <div class="kerb"></div>
   <div class="top-in">
     <h1 id="app-title">Pitland tréninky</h1>
     <span id="mode-badge" class="badge" hidden>Ukázka</span>
+    <button id="theme-btn" class="theme-btn" type="button" aria-label="Přepnout světlý / tmavý vzhled">☾</button>
   </div>
 </header>
 <main id="view" class="view" aria-live="polite"></main>
