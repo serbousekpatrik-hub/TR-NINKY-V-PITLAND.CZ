@@ -232,6 +232,7 @@
     else html += viewAdmin();
     $('#view').innerHTML = html;
     bindView(r);
+    if (typeof FOCUS !== 'undefined' && FOCUS && S.loaded) setTimeout(focusShared, 50);
   }
 
   function seats(t) {
@@ -280,6 +281,7 @@
     } else if (!t.cancelled && !started && free(t) > 0) {
       h += '<button class="primary" data-act="book">' + (S.signedIn ? 'Přihlásit se' : 'Přihlásit se na trénink') + '</button>';
     }
+    if (!t.cancelled && !started) h += '<button class="small share-btn" data-act="share">Pozvat kamaráda</button>';
     return h + '</div></article>';
   }
 
@@ -422,7 +424,7 @@
     S.list.forEach(function (t) {
       h += '<article class="card' + (t.cancelled ? ' cancelled' : '') + '" data-id="' + esc(t.id) + '"><div class="row"><div>' + '<span class="type">' + normType(t.type) + '</span>' +
         '<h2>' + esc(t.title || 'Trénink') + '</h2></div></div>' + whenBox(t) +
-        '<div class="actions">' + pill(t) + '<button class="small" data-act="people">' + (S.peopleFor === t.id ? 'Skrýt přihlášené' : 'Přihlášení (' + t.booked + ')') + '</button><button class="small" data-act="edit">Upravit</button><button class="small danger" data-act="delete">Smazat</button></div>';
+        '<div class="actions">' + pill(t) + '<button class="small" data-act="people">' + (S.peopleFor === t.id ? 'Skrýt přihlášené' : 'Přihlášení (' + t.booked + ')') + '</button><button class="small" data-act="edit">Upravit</button><button class="small" data-act="share">Sdílet</button><button class="small danger" data-act="delete">Smazat</button></div>';
       if (S.peopleFor === t.id) h += peopleBox(t);
       h += '</article>';
     });
@@ -521,6 +523,27 @@
       } catch (ex) { err.textContent = errText(ex); err.hidden = false; $('#bk-go').disabled = false; refresh(); }
     });
   }
+  function trainingLink(t) { return location.href.split('#')[0].split('?')[0] + '?t=' + encodeURIComponent(t.id) + '#rozpis'; }
+  function inviteText(t) {
+    var f = free(t), admin = route() === 'sprava';
+    var head = admin ? '🏍️ Trénink s Paťasem' : '🏍️ Pojď se mnou na trénink!';
+    return head + '\n' + (t.title || 'Trénink') + '\n📅 ' + dayLabel(t.starts_at) + ', ' + timeRange(t) +
+      (t.price ? '\n💰 ' + t.price : '') + (f > 0 ? '\nVolná místa: ' + f + ' z ' + t.capacity : '\nTeď je plno, ale sleduj uvolněná místa.') +
+      '\n\nPřihlásíš se tady: ' + trainingLink(t);
+  }
+  async function shareTraining(t) {
+    var text = inviteText(t);
+    if (navigator.share) {
+      try { await navigator.share({ title: t.title || 'Trénink', text: text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    var root = $('#sheet-root');
+    root.innerHTML = '<div class="sheet-bg" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><h3>Sdílet trénink</h3>' +
+      '<pre class="share-preview">' + esc(text) + '</pre><div class="actions">' +
+      '<a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(text) + '">Poslat přes WhatsApp</a>' +
+      '<button type="button" class="small" id="sh-copy">Zkopírovat</button><button type="button" class="small" data-act="close">Zavřít</button></div></div></div>';
+    root.querySelector('.sheet-bg').addEventListener('click', function (e) { if (e.target.getAttribute('data-act') === 'close') closeSheet(); });
+    $('#sh-copy').onclick = async function () { try { await navigator.clipboard.writeText(text); toast('Zkopírováno, vlož to kamarádovi.'); } catch (e) { toast('Kopírování nejde, použij WhatsApp.'); } };
+  }
   function closeSheet() { $('#sheet-root').innerHTML = ''; }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
 
@@ -536,6 +559,7 @@
         var hc = b.closest('.hist');
         if (act === 'rate-open') { S.rateOpen = hc.getAttribute('data-b'); S.rateStars = 0; return render(); }
         if (act === 'rate-close') { S.rateOpen = null; return render(); }
+        if (act === 'share') return shareTraining(t);
         if (act === 'book') {
           if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
           b.disabled = true; b.textContent = 'Přihlašuji…';
@@ -656,6 +680,16 @@
 
   // ---------- boot ----------
   var START_HASH = (location.hash || '').replace('#', '');
+  var FOCUS = (location.search.match(/[?&]t=([^&#]+)/) || [])[1] || null;
+  if (FOCUS) { FOCUS = decodeURIComponent(FOCUS); START_HASH = 'rozpis'; S.filter = ''; if (location.hash !== '#rozpis') location.hash = '#rozpis'; }
+  function focusShared() {
+    if (!FOCUS || route() !== 'rozpis') return;
+    var el = document.querySelector('[data-id="' + FOCUS.replace(/"/g, '') + '"]');
+    if (!el) return;
+    el.classList.add('focus'); el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    FOCUS = null;
+    history.replaceState(null, '', location.pathname + '#rozpis');
+  }
   if (CFG.title) { $('#app-title').textContent = CFG.title; document.title = CFG.title; }
   $('#mode-badge').hidden = !DEMO;
   window.addEventListener('hashchange', function () { closeSheet(); render(); window.scrollTo(0, 0); });
