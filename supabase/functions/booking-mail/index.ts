@@ -1,6 +1,8 @@
-// Posílá klientům potvrzení rezervace a připomínku 48 h před tréninkem (přes Resend).
-// Spouští se hned po nové rezervaci a každých 10 minut. Bez klíče RESEND_API_KEY nic neposílá.
+// Posílá klientům aplikace potvrzení rezervace a připomínku 48 h před tréninkem.
+// Odesílá přes Gmail (GMAIL_USER + GMAIL_APP_PASSWORD), nebo přes Resend (RESEND_API_KEY).
+// Spouští se hned po nové rezervaci a každých 10 minut. Bez nastavení nic neposílá.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import nodemailer from "npm:nodemailer@6.9.16";
 
 const APP = Deno.env.get("APP_URL") || "https://serbousekpatrik-hub.github.io/TR-NINKY-V-PITLAND.CZ/";
 const FROM = Deno.env.get("MAIL_FROM") || "Paťas – tréninky <treninky@serbousek.eu>";
@@ -43,20 +45,31 @@ function mail(j: Job) {
 
 Deno.serve(async () => {
   const key = Deno.env.get("RESEND_API_KEY");
-  if (!key) return new Response(JSON.stringify({ skipped: "RESEND_API_KEY není nastavený" }), { headers: { "content-type": "application/json" } });
+  const guser = Deno.env.get("GMAIL_USER"), gpass = Deno.env.get("GMAIL_APP_PASSWORD");
+  if (!key && !(guser && gpass)) return new Response(JSON.stringify({ skipped: "odesílání není nastavené" }), { headers: { "content-type": "application/json" } });
+  const smtp = !key ? nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: guser, pass: gpass!.replace(/\s+/g, "") } }) : null;
+  const from = smtp ? `"${Deno.env.get("MAIL_NAME") || "Paťas – tréninky"}" <${guser}>` : FROM;
+  const replyTo = smtp ? guser! : REPLY;
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data, error } = await sb.rpc("mail_queue");
   if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 });
   const done: string[] = [], failed: string[] = [];
   for (const j of (data || []) as Job[]) {
     const m = mail(j);
-    const r = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [j.email], reply_to: REPLY, subject: m.subject, html: m.html, text: m.text }),
-    });
-    if (r.ok) { await sb.rpc("mail_mark", { p_booking: j.booking_id, p_kind: j.kind }); done.push(j.kind); }
-    else failed.push(j.kind + " " + r.status + " " + (await r.text()).slice(0, 200));
+    let ok = false, why = "";
+    try {
+      if (smtp) { await smtp.sendMail({ from, to: j.email, replyTo, subject: m.subject, html: m.html, text: m.text }); ok = true; }
+      else {
+        const r = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to: [j.email], reply_to: replyTo, subject: m.subject, html: m.html, text: m.text }),
+        });
+        ok = r.ok; if (!ok) why = r.status + " " + (await r.text()).slice(0, 200);
+      }
+    } catch (e) { why = String((e as Error)?.message || e).slice(0, 200); }
+    if (ok) { await sb.rpc("mail_mark", { p_booking: j.booking_id, p_kind: j.kind }); done.push(j.kind); }
+    else failed.push(j.kind + " " + why);
   }
-  return new Response(JSON.stringify({ sent: done.length, failed }), { headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify({ via: smtp ? "gmail" : "resend", sent: done.length, failed }), { headers: { "content-type": "application/json" } });
 });
