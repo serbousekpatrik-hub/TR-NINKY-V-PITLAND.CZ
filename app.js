@@ -250,6 +250,13 @@
     if (sub) { try { await api.deletePush(sub.endpoint); } catch (e) {} try { await sub.unsubscribe(); } catch (e) {} }
     if (!silent) { S.push = 'off'; render(); toast('Upozornění jsou vypnutá.'); }
   }
+  // Červené číslo na ikoně aplikace: trenér vidí počet nových rezervací, klient ho po otevření vynuluje.
+  function syncBadge() {
+    if (document.hidden || !('setAppBadge' in navigator)) return;
+    var n = S.isAdmin ? (S.inbox || []).length : 0;
+    try { caches.open('pitland-badge').then(function (c) { return c.put('n', new Response(String(n))); }).catch(function () {}); } catch (e) {}
+    (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(function () {});
+  }
   function pushBox(compact) {
     var st = S.push, h = '';
     if (st === 'loading' || st === 'unsupported') return compact ? '' : (st === 'unsupported' ? '<div class="box push"><h3>🔔 Upozornění</h3><p class="hint">Tenhle prohlížeč oznámení neumí. Na Androidu použij Chrome, na iPhonu přidej aplikaci na plochu.</p></div>' : '');
@@ -274,6 +281,7 @@
     $('#tab-admin').hidden = !S.isAdmin;
     $('#tab-admin').innerHTML = 'Správa' + (S.isAdmin && S.inbox.length ? ' <span class="dot">' + S.inbox.length + '</span>' : '');
     S.dirty = false;
+    syncBadge();
     var html = '';
     if (DEMO) html += '<div class="demo"><b>Ukázka.</b> Aplikace ještě není napojená na databázi, rezervace se neukládají a po obnovení stránky zmizí. Jako trenér se přihlásíš e-mailem obsahujícím slovo „trener“.</div>';
     if (r === 'rozpis') html += viewSchedule();
@@ -784,7 +792,7 @@
       loadInbox().then(function (changed) {
         if (!changed) return;
         if (r === 'sprava' && !typing && !S.dirty) render();
-        else $('#tab-admin').innerHTML = 'Správa' + (S.inbox.length ? ' <span class="dot">' + S.inbox.length + '</span>' : '');
+        else { $('#tab-admin').innerHTML = 'Správa' + (S.inbox.length ? ' <span class="dot">' + S.inbox.length + '</span>' : ''); syncBadge(); }
       });
       return;
     }
@@ -793,6 +801,7 @@
   }
   $('#view').addEventListener('input', function () { S.dirty = true; });
   document.addEventListener('visibilitychange', bgRefresh);
+  document.addEventListener('visibilitychange', syncBadge);
   setInterval(bgRefresh, 30000);
   (async function () {
     render();
