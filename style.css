@@ -189,3 +189,10 @@ body.dark .card input,body.dark .card select,body.dark .card textarea{background
 body.dark .card .people li,body.dark .card .share-preview,body.dark .card .star-btn{background:#f3f1ea}
 body.dark .card .stars,body.dark .card .star-btn{color:#c9ccd1}
 body.dark .card .stars .on,body.dark .card .star-btn.on{color:var(--accent)}
+/* Návod */
+.box.guide{margin-bottom:14px}
+.box.guide p{margin:.5em 0;line-height:1.45}
+.box.guide ul{margin:.4em 0 0;padding-left:1.1em;line-height:1.45}
+.box.guide li{margin:.35em 0}
+.guide-video{display:block;width:100%;max-height:70vh;border-radius:12px;background:#000;aspect-ratio:9/16;object-fit:contain}
+.tabs a{font-size:.85rem;letter-spacing:.02em}

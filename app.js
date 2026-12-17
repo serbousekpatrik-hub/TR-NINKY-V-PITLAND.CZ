@@ -216,7 +216,7 @@
   }
 
   // ---------- rendering ----------
-  function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'ucet', 'sprava'].indexOf(h) >= 0 ? h : 'rozpis'; }
+  function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'ucet', 'navod', 'sprava'].indexOf(h) >= 0 ? h : 'rozpis'; }
 
   function render() {
     var r = route();
@@ -229,10 +229,27 @@
     if (r === 'rozpis') html += viewSchedule();
     else if (r === 'moje') html += viewMine();
     else if (r === 'ucet') html += viewAccount();
+    else if (r === 'navod') html += viewGuide();
     else html += viewAdmin();
     $('#view').innerHTML = html;
     bindView(r);
     if (typeof FOCUS !== 'undefined' && FOCUS && S.loaded) setTimeout(focusShared, 50);
+  }
+
+
+  function viewGuide() {
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    return '' +
+      '<div class="box guide"><video class="guide-video" src="img/navod.mp4" poster="img/navod.jpg" controls playsinline preload="metadata"></video></div>' +
+      (standalone ? '<p class="hint">✔ Aplikaci už máš na ploše telefonu.</p>' : '') +
+      '<div class="box guide"><h3>Aplikace na plochu telefonu</h3>' +
+      '<p><b>iPhone (Safari):</b> dole klepni na tlačítko Sdílet <span aria-hidden="true">⬆︎</span>, vyber <b>Přidat na plochu</b> a potvrď <b>Přidat</b>.</p>' +
+      '<p><b>Android (Chrome):</b> vpravo nahoře klepni na <b>⋮</b>, vyber <b>Přidat na plochu</b> a potvrď <b>Přidat</b>.</p></div>' +
+      '<div class="box guide"><h3>Co v aplikaci najdeš</h3><ul>' +
+      '<li><b>Rozpis</b> – volné tréninky a rezervace jedním klepnutím.</li>' +
+      '<li><b>Potvrzovací e-mail</b> – po rezervaci ti přijde e-mail, ze kterého si trénink přidáš do Google kalendáře. 48 hodin předem ti ještě připomeneme.</li>' +
+      '<li><b>Pozvat kamaráda</b> – v Mých trénincích pošleš kamarádovi odkaz na trénink přes WhatsApp.</li>' +
+      '<li><b>Moje tréninky</b> – tvoje rezervace, historie a hodnocení.</li></ul></div>';
   }
 
   function seats(t) {
