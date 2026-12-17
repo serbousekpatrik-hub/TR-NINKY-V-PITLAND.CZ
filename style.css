@@ -196,3 +196,8 @@ body.dark .card .stars .on,body.dark .card .star-btn.on{color:var(--accent)}
 .box.guide li{margin:.35em 0}
 .guide-video{display:block;width:100%;max-height:70vh;border-radius:12px;background:#000;aspect-ratio:9/16;object-fit:contain}
 .tabs a{font-size:.85rem;letter-spacing:.02em}
+/* Upozornění */
+.box.push{margin-bottom:14px}
+.box.push.compact{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin:12px 0}
+.box.push.compact .hint{margin:2px 0 0}
+.box.push.compact .actions{margin:0}

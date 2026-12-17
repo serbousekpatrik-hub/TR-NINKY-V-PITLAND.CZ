@@ -106,6 +106,8 @@
       async markSeen(bookingId) { return unwrap(await sb.rpc('mark_booking_seen', { p_booking: bookingId || null })); },
       async updateProfile(f) { return unwrap(await sb.rpc('update_profile', { p_name: f.name, p_phone: f.phone })); },
       async isAdmin() { var s = await this.session(); if (!s) return false; return !!unwrap(await sb.rpc('is_admin')); },
+      async savePush(j) { return unwrap(await sb.rpc('save_push_sub', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth })); },
+      async deletePush(endpoint) { return unwrap(await sb.rpc('delete_push_sub', { p_endpoint: endpoint })); },
       async adminEmail() { var s = await this.session(); return s ? s.user.email : ''; },
       async login(email, pw) { unwrap(await sb.auth.signInWithPassword({ email: email, password: pw })); },
       async logout() { await sb.auth.signOut(); },
@@ -140,6 +142,7 @@
     function wait(v) { return new Promise(function (r) { setTimeout(function () { r(v); }, 120); }); }
     function fail(code) { return Promise.reject(new Error(code)); }
     return {
+      async savePush() {}, async deletePush() {},
       demo: true,
       session: function () { return wait(uid ? { user: { id: uid, email: admin ? 'trener@pitland.cz' : 'klient@pitland.cz' } } : null); },
       schedule: function () {
@@ -215,6 +218,53 @@
     return before !== S.inbox.map(function (x) { return x.booking_id; }).join();
   }
 
+
+  // ---------- push oznámení ----------
+  var PUSH_OK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.vapidPublicKey;
+  var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  S.push = 'loading';
+  var swReady = ('serviceWorker' in navigator) ? navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).catch(function () { return null; }) : Promise.resolve(null);
+  function b64u(k) { var p = '='.repeat((4 - k.length % 4) % 4), r = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+  async function pushSub() { var reg = await swReady; return reg && reg.pushManager ? reg.pushManager.getSubscription() : null; }
+  async function pushCheck() {
+    var st;
+    if (IOS && !STANDALONE) st = 'ios-browser';
+    else if (!PUSH_OK) st = 'unsupported';
+    else if (Notification.permission === 'denied') st = 'denied';
+    else { var sub = null; try { sub = await pushSub(); } catch (e) {} st = sub ? 'on' : 'off'; if (sub && S.signedIn) { try { await api.savePush(sub.toJSON()); } catch (e) {} } }
+    var changed = st !== S.push; S.push = st;
+    if (changed && (route() === 'ucet' || route() === 'rozpis' || route() === 'navod')) render();
+  }
+  async function pushOn() {
+    if (!S.signedIn) { location.hash = '#ucet'; toast('Nejdřív se přihlas.'); return; }
+    var perm = await Notification.requestPermission();
+    if (perm !== 'granted') { S.push = perm === 'denied' ? 'denied' : 'off'; render(); toast('Upozornění nejsou povolená.'); return; }
+    var reg = await swReady; if (!reg) throw new Error('Tenhle prohlížeč oznámení neumí.');
+    var sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(CFG.vapidPublicKey) });
+    await api.savePush(sub.toJSON());
+    S.push = 'on'; render(); toast('Upozornění jsou zapnutá 🔔');
+  }
+  async function pushOff(silent) {
+    var sub = null; try { sub = await pushSub(); } catch (e) {}
+    if (sub) { try { await api.deletePush(sub.endpoint); } catch (e) {} try { await sub.unsubscribe(); } catch (e) {} }
+    if (!silent) { S.push = 'off'; render(); toast('Upozornění jsou vypnutá.'); }
+  }
+  function pushBox(compact) {
+    var st = S.push, h = '';
+    if (st === 'loading' || st === 'unsupported') return compact ? '' : (st === 'unsupported' ? '<div class="box push"><h3>🔔 Upozornění</h3><p class="hint">Tenhle prohlížeč oznámení neumí. Na Androidu použij Chrome, na iPhonu přidej aplikaci na plochu.</p></div>' : '');
+    if (compact) {
+      if (st !== 'off' || store('pushHide')) return '';
+      return '<div class="box push compact"><div><b>🔔 Chceš vědět o volných místech?</b><p class="hint">Zapni si upozornění: potvrzení, připomínky a nové tréninky.</p></div><div class="actions"><button class="primary" data-act="push-on">Zapnout</button><button class="link" data-act="push-hide">Teď ne</button></div></div>';
+    }
+    h = '<div class="box push"><h3>🔔 Upozornění na telefon</h3>';
+    if (st === 'on') h += '<p class="hint">✔ Upozornění jsou zapnutá. Přijde ti potvrzení rezervace, připomínka den předem, nový trénink a uvolněné místo.</p><div class="actions"><button class="small" data-act="push-off">Vypnout upozornění</button></div>';
+    else if (st === 'off') h += '<p class="hint">Přijde ti potvrzení rezervace, připomínka den předem, nový trénink v rozpisu a zpráva, když se uvolní místo.</p><div class="actions"><button class="primary" data-act="push-on">Zapnout upozornění</button></div>';
+    else if (st === 'denied') h += '<p class="hint">Upozornění máš v telefonu zakázaná. Povol je v Nastavení telefonu → Oznámení → Pitland (nebo v nastavení prohlížeče) a pak se sem vrať.</p>';
+    else if (st === 'ios-browser') h += '<p class="hint">Na iPhonu upozornění fungují, jen když máš aplikaci přidanou na plochu a otevřeš ji z ikony. <a href="#navod">Jak na to</a></p>';
+    return h + '</div>';
+  }
+
   // ---------- rendering ----------
   function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'ucet', 'navod', 'sprava'].indexOf(h) >= 0 ? h : 'rozpis'; }
 
@@ -249,6 +299,7 @@
       '<li><b>Rozpis</b> – volné tréninky a rezervace jedním klepnutím.</li>' +
       '<li><b>Potvrzovací e-mail</b> – po rezervaci ti přijde e-mail, ze kterého si trénink přidáš do Google kalendáře. 48 hodin předem ti ještě připomeneme.</li>' +
       '<li><b>Pozvat kamaráda</b> – v Mých trénincích pošleš kamarádovi odkaz na trénink přes WhatsApp.</li>' +
+      '<li><b>Upozornění</b> – v záložce Účet si zapneš oznámení na telefon: potvrzení, připomínku den předem, nové tréninky a uvolněná místa. Na iPhonu jen z ikony na ploše.</li>' +
       '<li><b>Moje tréninky</b> – tvoje rezervace, historie a hodnocení.</li></ul></div>';
   }
 
@@ -307,6 +358,7 @@
   function viewSchedule() {
     var h = '<p class="lead">' + (S.signedIn && S.profile ? 'Ahoj ' + esc(S.profile.name.split(' ')[0]) + '! Na trénink se přihlásíš jedním tlačítkem.' : 'Vyber si trénink a přihlas se. Uvidíš, kdo jede s tebou.') + '</p>';
     if (CFG.contactNote) h += '<span class="note-pill"><i></i>' + esc(CFG.contactNote) + '</span>';
+    if (S.signedIn) h += pushBox(true);
     if (!S.loaded) return h + '<div class="empty">Načítám tréninky…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '<br><br><button class="small" data-act="reload">Zkusit znovu</button></div>';
     var types = TYPES;
@@ -411,12 +463,14 @@
       '<label class="full">Jméno a příjmení<input id="pf-name" required value="' + esc(p.name) + '"></label>' +
       '<label class="full">Telefon<input id="pf-phone" type="tel" value="' + esc(p.phone) + '"></label></div>' +
       '<p class="err" id="pf-err" hidden></p><div class="actions"><button class="primary" type="submit">Uložit</button><button type="button" class="small" data-act="logout">Odhlásit se</button></div></form>' +
+      pushBox(false) +
       (S.isAdmin ? '<a class="btn" href="#sprava">Otevřít správu tréninků</a>' : '');
   }
 
   async function afterSignIn() {
     S.signedIn = true; S.history = null;
     try { S.isAdmin = await api.isAdmin(); S.adminEmail = await api.adminEmail(); S.profile = await api.profile(); } catch (e) {}
+    pushCheck();
     await refresh();
     if (S.pending) {
       var id = S.pending; S.pending = null; store('pending', null);
@@ -590,7 +644,10 @@
           try { await api.leave(b.getAttribute('data-b')); toast('Odhlášeno. Místo se uvolnilo.'); } catch (e) { toast(errText(e)); }
           return refresh();
         }
-        if (act === 'logout') { await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.history = null; S.ratings = null; S.editing = null; S.peopleFor = null; location.hash = '#rozpis'; return refresh(); }
+        if (act === 'push-on') { b.disabled = true; try { await pushOn(); } catch (e) { toast(errText(e)); b.disabled = false; } return; }
+        if (act === 'push-off') { b.disabled = true; await pushOff(); return; }
+        if (act === 'push-hide') { store('pushHide', 1); render(); return; }
+        if (act === 'logout') { await pushOff(true); await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.history = null; S.ratings = null; S.editing = null; S.peopleFor = null; location.hash = '#rozpis'; return refresh(); }
         if (act === 'edit') { S.editing = t.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
         if (act === 'edit-close') { S.editing = null; return render(); }
         if (act === 'copy-week') {
@@ -745,6 +802,7 @@
     } catch (e) { S.isAdmin = false; }
     // Nepřihlášený začíná na přihlášení (pokud neotevřel konkrétní záložku odkazem).
     if (!S.signedIn && !START_HASH) location.hash = '#ucet';
+    pushCheck();
     refresh();
   })();
 })();
