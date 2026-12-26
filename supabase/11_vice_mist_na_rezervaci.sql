@@ -1,0 +1,3 @@
+-- Změna počtu míst u vlastní rezervace (1–6). Kapacitu hlídá taken().
+-- Přidání místa pošle admin push „Změna rezervace“, uvolnění plného tréninku pošle „Uvolnilo se místo!“.
+-- Funkce change_seats(p_booking uuid, p_seats int) je aplikována v DB (security definer, grant authenticated).

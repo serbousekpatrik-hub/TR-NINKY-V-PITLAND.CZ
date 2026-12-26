@@ -35,6 +35,7 @@
     return new Date(guess.getTime() - (shown.getTime() - guess.getTime())).toISOString();
   }
   function free(t) { return Math.max(0, t.capacity - t.booked); }
+  function seatWord(n) { return n + (n === 1 ? ' místo' : n < 5 ? ' místa' : ' míst'); }
   var toastTimer;
   function toast(msg) { var el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 3500); }
   var ERRORS = {
@@ -88,7 +89,8 @@
       async schedule() { return unwrap(await sb.rpc('schedule', { p_token: store('device') || null })) || []; },
       async book(id, f) { return unwrap(await sb.rpc('book', { p_token: token(), p_training: id, p_name: f.name, p_phone: f.phone, p_seats: f.seats, p_note: f.note })); },
       async cancel(bookingId) { return unwrap(await sb.rpc('cancel_booking', { p_token: token(), p_booking: bookingId })); },
-      async join(id) { return unwrap(await sb.rpc('join_training', { p_training: id, p_seats: 1 })); },
+      async join(id, n) { return unwrap(await sb.rpc('join_training', { p_training: id, p_seats: n || 1 })); },
+      async setSeats(bookingId, n) { return unwrap(await sb.rpc('change_seats', { p_booking: bookingId, p_seats: n })); },
       async leave(bookingId) {
         var r = await sb.rpc('leave_training', { p_booking: bookingId });
         if (r.error && store('device')) r = await sb.rpc('cancel_booking', { p_token: store('device'), p_booking: bookingId });
@@ -164,7 +166,8 @@
         return wait(true);
       },
       cancel: function (bid) { var n = B.length; B = B.filter(function (b) { return !(b.id === bid && b.user_id === uid); }); return n === B.length ? fail('cannot_cancel') : wait(); },
-      join: function (id) { if (!uid) return fail('not_signed_in'); return this.book(id, { name: prof.name, phone: prof.phone, seats: 1, note: '' }); },
+      join: function (id, n) { if (!uid) return fail('not_signed_in'); return this.book(id, { name: prof.name, phone: prof.phone, seats: n || 1, note: '' }); },
+      setSeats: function () { return Promise.resolve(); },
       leave: function (bid) { return this.cancel(bid); },
       signUp: function (f) { uid = 'me'; prof = { name: f.name, phone: f.phone }; return wait(); },
       profile: function () { return wait(uid ? prof : null); },
@@ -201,7 +204,7 @@
   }
 
   // ---------- state ----------
-  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, shareDays: 2, inbox: [], dirty: false, open: {}, editing: null, peopleFor: null, people: [] };
+  var S = { list: [], loaded: false, error: '', filter: store('filter') || '', isAdmin: false, adminEmail: '', signedIn: false, profile: null, regMode: false, pending: store('pending') || null, history: null, rateOpen: null, rateStars: 0, ratings: null, shareDays: 2, seatPick: {}, inbox: [], dirty: false, open: {}, editing: null, peopleFor: null, people: [] };
 
   async function refresh() {
     try {
@@ -352,10 +355,16 @@
       seats(t) + whoLine(t, me.name) +
       '<div class="actions">' + pill(t);
     if (t.my_booking) {
-      h += '<span class="mine-tag">Jsi zapsaný' + (t.my_seats > 1 ? ' (' + t.my_seats + ' místa)' : '') + '</span>';
-      if (!started) h += '<button class="small danger" data-act="cancel" data-b="' + esc(t.my_booking) + '">Odhlásit se</button>';
+      h += '<span class="mine-tag">Jsi zapsaný' + (t.my_seats > 1 ? ' (' + seatWord(t.my_seats) + ')' : '') + '</span>';
+      if (!started && !t.cancelled) {
+        if (free(t) > 0 && t.my_seats < 6) h += '<button class="small" data-act="seat-add" data-b="' + esc(t.my_booking) + '">+ místo</button>';
+        if (t.my_seats > 1) h += '<button class="small" data-act="seat-sub" data-b="' + esc(t.my_booking) + '">− místo</button>';
+        h += '<button class="small danger" data-act="cancel" data-b="' + esc(t.my_booking) + '">Odhlásit se</button>';
+      }
     } else if (!t.cancelled && !started && free(t) > 0) {
-      h += '<button class="primary" data-act="book">' + (S.signedIn ? 'Přihlásit se' : 'Přihlásit se na trénink') + '</button>';
+      var n = Math.min(S.seatPick[t.id] || 1, free(t), 6);
+      if (S.signedIn && free(t) > 1) h += '<span class="seat-pick"><button class="small" data-act="pick-sub" aria-label="Méně míst"' + (n <= 1 ? ' disabled' : '') + '>−</button><b>' + seatWord(n) + '</b><button class="small" data-act="pick-add" aria-label="Více míst"' + (n >= Math.min(free(t), 6) ? ' disabled' : '') + '>+</button></span>';
+      h += '<button class="primary" data-act="book">' + (S.signedIn ? (n > 1 ? 'Zarezervovat ' + seatWord(n) : 'Přihlásit se') : 'Přihlásit se na trénink') + '</button>';
     }
     if (!t.cancelled && !started) h += '<button class="small share-btn" data-act="share">Pozvat kamaráda</button>';
     return h + '</div></article>';
@@ -641,8 +650,20 @@
         if (act === 'share') return shareTraining(t);
         if (act === 'book') {
           if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
+          var cnt = Math.min(S.seatPick[t.id] || 1, free(t), 6);
           b.disabled = true; b.textContent = 'Přihlašuji…';
-          try { await api.join(t.id); toast('Jsi přihlášený na trénink.'); } catch (e) { toast(errText(e)); }
+          try { await api.join(t.id, cnt); delete S.seatPick[t.id]; toast(cnt > 1 ? 'Zarezervováno ' + seatWord(cnt) + '.' : 'Jsi přihlášený na trénink.'); } catch (e) { toast(errText(e)); }
+          return refresh();
+        }
+        if (act === 'pick-add' || act === 'pick-sub') {
+          var cur = S.seatPick[t.id] || 1;
+          S.seatPick[t.id] = Math.max(1, Math.min(cur + (act === 'pick-add' ? 1 : -1), free(t), 6));
+          return render();
+        }
+        if (act === 'seat-add' || act === 'seat-sub') {
+          var want = (t.my_seats || 1) + (act === 'seat-add' ? 1 : -1);
+          b.disabled = true;
+          try { await api.setSeats(b.getAttribute('data-b'), want); toast('Máš zarezervováno ' + seatWord(want) + '.'); } catch (e) { toast(errText(e)); }
           return refresh();
         }
         if (act === 'reg-toggle') { S.regMode = !S.regMode; return render(); }

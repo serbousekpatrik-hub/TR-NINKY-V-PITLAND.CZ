@@ -201,3 +201,8 @@ body.dark .card .stars .on,body.dark .card .star-btn.on{color:var(--accent)}
 .box.push.compact{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin:12px 0}
 .box.push.compact .hint{margin:2px 0 0}
 .box.push.compact .actions{margin:0}
+/* Výběr počtu míst */
+.seat-pick{display:inline-flex;align-items:center;gap:8px;margin-right:4px}
+.seat-pick b{min-width:64px;text-align:center;font-size:.95rem}
+.seat-pick button{min-width:38px;padding-left:0;padding-right:0;font-size:1.1rem;line-height:1}
+.seat-pick button:disabled{opacity:.35}
