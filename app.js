@@ -53,6 +53,8 @@
     no_profile: 'Doplň si v záložce Účet jméno, pak se můžeš přihlašovat na tréninky.',
     confirm_needed: 'Účet je vytvořený, ale musí se potvrdit e-mailem. Dej vědět trenérovi.',
     anon_disabled: 'Rezervace zatím nejsou zapnuté. Dej prosím vědět trenérovi.',
+    late_cancel: 'Méně než 48 hodin před začátkem už rezervaci zrušit nejde, platba propadá. Když nemůžeš, napiš trenérovi.',
+    paid_locked: 'Rezervace je zaplacená, počet míst už měnit nejde. Napiš trenérovi.',
     network: 'Nepodařilo se spojit se serverem. Zkontroluj internet a zkus to znovu.'
   };
   function errText(e) {
@@ -122,14 +124,20 @@
       async deleteTraining(id) { return unwrap(await sb.from('trainings').delete().eq('id', id)); },
       async addBooking(trainingId, f) { return unwrap(await sb.from('bookings').insert({ training_id: trainingId, name: f.name, phone: f.phone || '', seats: f.seats || 1, note: f.note || '' })); },
       async removeBooking(id) { return unwrap(await sb.from('bookings').delete().eq('id', id)); },
+      async myPrepayFrom() { return unwrap(await sb.rpc('my_prepay_from')); },
+      async myPayments() { return unwrap(await sb.rpc('my_payments')) || []; },
+      async adminPayments() { return unwrap(await sb.rpc('admin_payments')) || []; },
+      async markPaid(id) { return unwrap(await sb.rpc('mark_paid', { p_booking: id })); },
+      async refunds() { return unwrap(await sb.from('refunds').select('*').is('done_at', null).order('created_at')) || []; },
+      async refundDone(id) { return unwrap(await sb.from('refunds').update({ done_at: new Date().toISOString() }).eq('id', id)); },
       async stableTrainings(from, to) { return unwrap(await sb.rpc('stable_trainings', { p_from: from, p_to: to })) || []; },
       async stableTotals() { return unwrap(await sb.rpc('stable_totals')) || []; },
-      async riders() { return unwrap(await sb.from('riders').select('id,user_id,name,aliases,data,updated_at')) || []; },
+      async riders() { return unwrap(await sb.from('riders').select('id,user_id,name,aliases,data,full_service,updated_at')) || []; },
       async allProfiles() { return unwrap(await sb.from('profiles').select('user_id,name,phone,created_at')) || []; },
       async saveRider(r) {
-        var row = { user_id: r.user_id || null, name: r.name, aliases: r.aliases || [], data: r.data || {}, updated_at: new Date().toISOString() };
+        var row = { user_id: r.user_id || null, name: r.name, aliases: r.aliases || [], data: r.data || {}, full_service: !!r.full_service, updated_at: new Date().toISOString() };
         var q = r.id ? sb.from('riders').update(row).eq('id', r.id) : sb.from('riders').insert(row);
-        return unwrap(await q.select('id,user_id,name,aliases,data,updated_at').single());
+        return unwrap(await q.select('id,user_id,name,aliases,data,full_service,updated_at').single());
       }
     };
   }
@@ -209,6 +217,12 @@
       deleteTraining: function (id) { T = T.filter(function (x) { return x.id !== id; }); B = B.filter(function (b) { return b.training_id !== id; }); return wait(); },
       addBooking: function (tid, f) { B.push({ id: 'n' + (seq++), training_id: tid, user_id: null, name: f.name, phone: f.phone || '', seats: f.seats || 1, note: '' }); return wait(); },
       removeBooking: function (id) { B = B.filter(function (b) { return b.id !== id; }); return wait(); },
+      myPrepayFrom: function () { return wait(null); },
+      myPayments: function () { return wait([]); },
+      adminPayments: function () { return wait([]); },
+      markPaid: function () { return wait(); },
+      refunds: function () { return wait([]); },
+      refundDone: function () { return wait(); },
       stableTrainings: function (from, to) {
         return wait(B.map(function (b) { var t = T.filter(function (x) { return x.id === b.training_id; })[0] || {}; return { booking_id: b.id, user_id: b.user_id, name: b.name, phone: b.phone, seats: b.seats, note: b.note, training_id: t.id, starts_at: t.starts_at, ends_at: t.ends_at, type: t.type, title: t.title, coach: t.coach, cancelled: t.cancelled, stars: null, comment: null }; })
           .filter(function (x) { return x.starts_at >= from && x.starts_at < to; }));
@@ -226,6 +240,7 @@
   async function refresh() {
     try {
       S.list = await api.schedule(); S.error = ''; S.loaded = true;
+      await loadPayments();
     } catch (e) { S.error = errText(e); S.loaded = true; }
     await loadInbox();
     render();
@@ -304,6 +319,8 @@
     syncBadge();
     var html = '';
     if (DEMO) html += '<div class="demo"><b>Ukázka.</b> Aplikace ještě není napojená na databázi, rezervace se neukládají a po obnovení stránky zmizí. Jako trenér se přihlásíš e-mailem obsahujícím slovo „trener“.</div>';
+    if (S.signedIn && !S.isAdmin && PREPAY_FROM.getTime() === PREPAY_FEB.getTime() && Date.now() < PREPAY_FEB.getTime() && !store('newsFeb'))
+      html += '<div class="news"><b>Novinka:</b> od 1. 2. 2027 se tréninky platí předem převodem (QR kód v aplikaci). Zrušit zdarma půjde nejpozději 48 h před začátkem. Do konce ledna platíš jako dosud. <button class="link" data-act="news-hide">Rozumím</button></div>';
     if (r === 'rozpis') html += viewSchedule();
     else if (r === 'moje') html += viewMine();
     else if (r === 'ucet') html += viewAccount();
@@ -326,6 +343,7 @@
       '<p><b>Android (Chrome):</b> vpravo nahoře klepni na <b>⋮</b>, vyber <b>Přidat na plochu</b> a potvrď <b>Přidat</b>.</p></div>' +
       '<div class="box guide"><h3>Co v aplikaci najdeš</h3><ul>' +
       '<li><b>Rozpis</b> – volné tréninky a rezervace jedním klepnutím.</li>' +
+      '<li><b>Platba</b> – trénink se platí předem převodem (noví klienti od 1. 1. 2027, stávající od 1. 2. 2027). Po rezervaci ti aplikace ukáže QR kód s částkou a variabilním symbolem. Zrušit jde zdarma nejpozději 48 hodin před začátkem, pak platba propadá.</li>' +
       '<li><b>Potvrzovací e-mail</b> – po rezervaci ti přijde e-mail, ze kterého si trénink přidáš do Google kalendáře. 48 hodin předem ti ještě připomeneme.</li>' +
       '<li><b>Pozvat kamaráda</b> – v Mých trénincích pošleš kamarádovi odkaz na trénink přes WhatsApp.</li>' +
       '<li><b>Upozornění</b> – v záložce Účet si zapneš oznámení na telefon: potvrzení, připomínku den předem, nové tréninky a uvolněná místa. Na iPhonu jen z ikony na ploše.</li>' +
@@ -370,15 +388,19 @@
       '</div>' + whenBox(t) +
       '<div class="meta">' + (t.coach ? '<span>Trenér: <b>' + esc(t.coach) + '</b></span>' : '') + (t.price ? '<span>' + esc(t.price) + '</span>' : '') + '</div>' +
       (t.note ? '<p class="desc">' + esc(t.note) + '</p>' : '') +
+      (prepaid(t) && !t.cancelled && !started ? '<p class="hint">Platba předem převodem (QR). Storno zdarma nejpozději 48 h před začátkem.</p>' : '') +
       seats(t) + whoLine(t, me.name) +
       '<div class="actions">' + pill(t);
     if (t.my_booking) {
-      h += '<span class="mine-tag">Jsi zapsaný' + (t.my_seats > 1 ? ' (' + seatWord(t.my_seats) + ')' : '') + '</span>';
+      var py = (S.pay || {})[t.my_booking], pend = py && py.pay_status === 'pending', paid = py && py.pay_status === 'paid';
+      h += '<span class="mine-tag">' + (pend ? 'Čeká na platbu' : 'Jsi zapsaný') + (t.my_seats > 1 ? ' (' + seatWord(t.my_seats) + ')' : '') + (paid ? ' · zaplaceno ✔' : '') + '</span>';
       if (!started && !t.cancelled) {
-        if (free(t) > 0 && t.my_seats < 6) h += '<button class="small" data-act="seat-add" data-b="' + esc(t.my_booking) + '">+ místo</button>';
-        if (t.my_seats > 1) h += '<button class="small" data-act="seat-sub" data-b="' + esc(t.my_booking) + '">− místo</button>';
-        h += '<button class="small danger" data-act="cancel" data-b="' + esc(t.my_booking) + '">Odhlásit se</button>';
+        var late = lateCancel(t) && !pend;
+        if (free(t) > 0 && t.my_seats < 6 && !paid) h += '<button class="small" data-act="seat-add" data-b="' + esc(t.my_booking) + '">+ místo</button>';
+        if (t.my_seats > 1 && !paid && !late) h += '<button class="small" data-act="seat-sub" data-b="' + esc(t.my_booking) + '">− místo</button>';
+        if (!late) h += '<button class="small danger" data-act="cancel" data-b="' + esc(t.my_booking) + '">Odhlásit se</button>';
       }
+      h += '</div>' + payBox(py) + (late && !started && !t.cancelled ? '<p class="hint">Do začátku zbývá méně než 48 h, rezervaci už zrušit nejde. Když nemůžeš, napiš trenérovi.</p>' : '') + '<div class="actions">';
     } else if (!t.cancelled && !started && free(t) > 0) {
       var n = Math.min(S.seatPick[t.id] || 1, free(t), 6);
       if (S.signedIn && free(t) > 1) h += '<span class="seat-pick"><button class="small" data-act="pick-sub" aria-label="Méně míst"' + (n <= 1 ? ' disabled' : '') + '>−</button><b>' + seatWord(n) + '</b><button class="small" data-act="pick-add" aria-label="Více míst"' + (n >= Math.min(free(t), 6) ? ' disabled' : '') + '>+</button></span>';
@@ -392,7 +414,8 @@
   function normType(ty) { return /^tri/i.test(ty || '') ? 'Trialka' : 'Epit'; }
   function viewSchedule() {
     var h = '<p class="lead">' + (S.signedIn && S.profile ? 'Ahoj ' + esc(S.profile.name.split(' ')[0]) + '! Na trénink se přihlásíš jedním tlačítkem.' : 'Vyber si trénink a přihlas se. Uvidíš, kdo jede s tebou.') + '</p>';
-    if (CFG.contactNote) h += '<span class="note-pill"><i></i>' + esc(CFG.contactNote) + '</span>';
+    var note = PREPAY_FROM.getTime() === PREPAY_FEB.getTime() ? 'Od 1. 2. 2027 se platí předem převodem (QR). Storno zdarma do 48 h před začátkem.' : CFG.contactNote;
+    if (note) h += '<span class="note-pill"><i></i>' + esc(note) + '</span>';
     if (S.signedIn) h += pushBox(true);
     if (!S.loaded) return h + '<div class="empty">Načítám tréninky…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '<br><br><button class="small" data-act="reload">Zkusit znovu</button></div>';
@@ -414,6 +437,8 @@
     if (!S.loaded) return h + '<div class="empty">Načítám…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '</div>';
     var mine = S.list.filter(function (t) { return t.my_booking && new Date(t.ends_at) >= new Date(); });
+    var due = Object.keys(S.pay || {}).map(function (k) { return S.pay[k]; }).filter(function (p) { return p.pay_status === 'pending'; });
+    if (due.length) h = '<div class="box pay-due"><h3>K zaplacení</h3><p class="hint">Rezervace se potvrdí, až dorazí platba. Nezaplacené místo se po lhůtě uvolní.</p>' + due.map(function (p) { return '<p class="lead">' + esc(p.title || 'Trénink') + ', ' + esc(fmtDayShort.format(new Date(p.starts_at))) + '</p>' + payBox(p); }).join('') + '</div>' + h;
     if (!mine.length) h += '<div class="empty">Zatím nemáš žádnou rezervaci.<br><br><a class="btn" href="#rozpis">Vybrat trénink</a></div>';
     else mine.forEach(function (t) { h += card(t, { withDay: true }); });
     if (!S.signedIn) return h + '<p class="hint"><a href="#ucet">Přihlas se</a> a uvidíš tu své tréninky a jejich historii.</p>';
@@ -523,6 +548,7 @@
     var h = '<div class="actions" style="justify-content:space-between"><span class="hint">Přihlášen: ' + esc(S.adminEmail) + '</span><button class="small" data-act="logout">Odhlásit</button></div>';
     h += '<a class="staj-link" href="#staj"><b>🏍️ Stáj jezdců</b><span>Kdo jak na tom je a jaké měl tréninky v měsíci</span></a>';
     h += inboxBox();
+    h += adminPayBox();
     h += shareBox();
     var editing = S.editing && S.list.filter(function (t) { return t.id === S.editing; })[0];
     h += editing ? trainingForm(editing) : trainingForm(null);
@@ -596,6 +622,99 @@
     return '<div class="box" style="padding:12px">' + (li ? '<ul class="people">' + li + '</ul>' : '<p class="hint">Zatím nikdo.</p>') +
       '<form class="fields" data-form="add-person"><label>Jméno<input name="n" required placeholder="Zapsat ručně"></label><label>Telefon<input name="p" type="tel"></label>' +
       '<label>Míst<input name="k" type="number" min="1" max="6" value="1"></label><div class="actions" style="align-items:flex-end"><button class="small primary" type="submit">Přidat</button></div></form></div>';
+  }
+
+  // ---------- platby předem (od 1. 1. 2027) ----------
+  // Nový účet: platba předem od 1. 1. 2027. Účet z doby před 1. 1.: až od 1. 2. 2027 (hodnotu vrací databáze).
+  var PREPAY_FROM = new Date('2026-12-31T23:00:00Z');
+  var PREPAY_FEB = new Date('2027-01-31T23:00:00Z');
+  function prepaid(t) { return new Date(t.starts_at) >= PREPAY_FROM; }
+  function lateCancel(t) { return prepaid(t) && new Date(t.starts_at).getTime() - Date.now() < 48 * 3600e3; }
+  function kc(n) { return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' Kč'; }
+  var fmtUntil = new Intl.DateTimeFormat('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: TZ });
+  // Český účet "123-4567890/0800" -> IBAN
+  function czIban(acc) {
+    var m = String(acc || '').replace(/\s/g, '').match(/^(?:(\d{1,6})-)?(\d{2,10})\/(\d{4})$/);
+    if (!m) return '';
+    var bban = m[3] + ('000000' + (m[1] || '')).slice(-6) + ('0000000000' + m[2]).slice(-10);
+    var s = bban + '123500', r = 0;
+    for (var i = 0; i < s.length; i++) r = (r * 10 + +s[i]) % 97;
+    return 'CZ' + ('0' + (98 - r)).slice(-2) + bban;
+  }
+  function spd(p) {
+    var iban = czIban(CFG.bankAccount);
+    var msg = ('PITLAND ' + (p.title || 'trenink')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[*]/g, '').toUpperCase().slice(0, 60);
+    return 'SPD*1.0*ACC:' + iban + '*AM:' + (p.amount || 0).toFixed(2) + '*CC:CZK*X-VS:' + p.vs + '*MSG:' + msg;
+  }
+  var qrLib = null;
+  function loadQr() {
+    if (window.qrcode) return Promise.resolve(window.qrcode);
+    if (qrLib) return qrLib;
+    qrLib = new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'lib/qrcode.js'; s.onload = function () { res(window.qrcode); }; s.onerror = rej; document.head.appendChild(s); });
+    return qrLib;
+  }
+  async function loadPayments() {
+    if (!S.signedIn) { S.pay = {}; PREPAY_FROM = new Date('2026-12-31T23:00:00Z'); return; }
+    try { var pf = await api.myPrepayFrom(); if (pf) PREPAY_FROM = new Date(pf); } catch (e) {}
+    try { var l = await api.myPayments(); var o = {}; l.forEach(function (p) { o[p.booking_id] = p; }); S.pay = o; } catch (e) { S.pay = S.pay || {}; }
+  }
+  function payBox(p, compact) {
+    if (!p || p.pay_status !== 'pending') return '';
+    return '<div class="paybox"><div><b>Čeká na platbu ' + esc(kc(p.amount)) + '</b><small>Zaplať do ' + esc(fmtUntil.format(new Date(p.pay_until))) + ', jinak se místo uvolní.</small></div>' +
+      '<button class="primary" data-act="pay" data-b="' + esc(p.booking_id) + '">Zaplatit QR kódem</button></div>';
+  }
+  async function openPay(bid) {
+    var p = (S.pay || {})[bid]; if (!p) return;
+    var acc = CFG.bankAccount || '';
+    var root = $('#sheet-root');
+    root.innerHTML = '<div class="sheet-bg" data-act="close"><div class="sheet" role="dialog" aria-label="Platba"><h3>Zaplatit trénink</h3>' +
+      '<p class="hint">' + esc(p.title || 'Trénink') + ', ' + esc(dayLabel(p.starts_at)) + (p.seats > 1 ? ', ' + seatWord(p.seats) : '') + '</p>' +
+      (acc ? '<div class="qr" id="pay-qr"><span class="hint">Načítám QR kód…</span></div><p class="hint">Naskenuj QR kód v aplikaci své banky. Částka i variabilní symbol se vyplní samy.</p>' : '<p class="err">Číslo účtu zatím není nastavené. Napiš trenérovi.</p>') +
+      '<dl class="paydl"><dt>Částka</dt><dd>' + esc(kc(p.amount)) + '</dd>' + (acc ? '<dt>Účet</dt><dd>' + esc(acc) + ' <button class="link" data-copy="' + esc(acc) + '">kopírovat</button></dd>' : '') +
+      '<dt>Variabilní symbol</dt><dd>' + esc(p.vs) + ' <button class="link" data-copy="' + esc(p.vs) + '">kopírovat</button></dd>' +
+      '<dt>Zaplatit do</dt><dd>' + esc(fmtUntil.format(new Date(p.pay_until))) + '</dd></dl>' +
+      '<p class="hint">Rezervaci potvrdíme, jakmile platba dorazí. Zrušit ji jde zdarma nejpozději 48 h před začátkem, pak už platba propadá.</p>' +
+      '<div class="actions"><button class="primary" data-act="close">Hotovo</button></div></div></div>';
+    root.querySelector('.sheet-bg').addEventListener('click', function (e) { if (e.target.getAttribute('data-act') === 'close') closeSheet(); });
+    $all('[data-copy]', root).forEach(function (b) { b.onclick = async function () { try { await navigator.clipboard.writeText(b.getAttribute('data-copy')); toast('Zkopírováno.'); } catch (e) { toast('Kopírování nejde.'); } }; });
+    if (acc) {
+      try {
+        var qrcode = await loadQr(); var q = qrcode(0, 'M'); q.addData(spd(p)); q.make();
+        var box = $('#pay-qr'); if (box) box.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+      } catch (e) { var bx = $('#pay-qr'); if (bx) bx.innerHTML = '<span class="hint">QR kód se nenačetl. Zaplať převodem podle údajů níže.</span>'; }
+    }
+  }
+
+  // Správa: čekající platby a vratky
+  async function loadAdminPay() {
+    try { var r = await Promise.all([api.adminPayments(), api.refunds()]); S.apay = r[0] || []; S.refunds = r[1] || []; } catch (e) { S.apay = []; S.refunds = []; }
+    if (route() === 'sprava') render();
+  }
+  function adminPayBox() {
+    if (!S.apay) { loadAdminPay(); return '<div class="day">Platby</div><div class="empty">Načítám platby…</div>'; }
+    var h = '<div class="day">Čeká na platbu' + (S.apay.length ? ' <span class="dot">' + S.apay.length + '</span>' : '') + '</div>';
+    if (!S.apay.length) h += '<div class="empty">Nikdo nedluží. Nezaplacené rezervace se po lhůtě uvolní samy.</div>';
+    else h += '<div class="box"><p class="hint">Až uvidíš platbu na účtu (podle VS), klikni Zaplaceno. Klient dostane potvrzení.</p><ul class="people">' + S.apay.map(function (p) {
+      return '<li><div><b>' + esc(p.name) + '</b> · ' + esc(kc(p.amount)) + ' · VS <b>' + esc(p.vs) + '</b><small>' + esc(p.title || 'Trénink') + ', ' + esc(fmtDayShort.format(new Date(p.starts_at))) + (p.seats > 1 ? ', ' + seatWord(p.seats) : '') + ' · lhůta ' + esc(fmtUntil.format(new Date(p.pay_until))) + (p.phone ? ' · ' + esc(p.phone) : '') + '</small></div>' +
+        '<button class="small primary" data-pa="paid" data-b="' + esc(p.booking_id) + '">Zaplaceno ✓</button></li>';
+    }).join('') + '</ul></div>';
+    if (S.refunds.length) h += '<div class="day">Vrátit peníze <span class="dot">' + S.refunds.length + '</span></div><div class="box"><p class="hint">Tihle se odhlásili včas (víc než 48 h předem) a měli zaplaceno.</p><ul class="people">' + S.refunds.map(function (r) {
+      return '<li><div><b>' + esc(r.name) + '</b> · ' + esc(kc(r.amount)) + ' · VS ' + esc(r.booking_vs) + '<small>' + esc(r.title || 'Trénink') + ', ' + esc(fmtDayShort.format(new Date(r.starts_at))) + (r.phone ? ' · ' + esc(r.phone) : '') + (r.email ? ' · ' + esc(r.email) : '') + '</small></div>' +
+        '<button class="small" data-pa="refunded" data-r="' + esc(r.id) + '">Vráceno ✓</button></li>';
+    }).join('') + '</ul></div>';
+    return h;
+  }
+  function bindAdminPay() {
+    $all('[data-pa]', $('#view')).forEach(function (b) {
+      b.onclick = async function () {
+        b.disabled = true;
+        try {
+          if (b.getAttribute('data-pa') === 'paid') { await api.markPaid(b.getAttribute('data-b')); toast('Zaplaceno, klient dostal potvrzení.'); }
+          else { await api.refundDone(b.getAttribute('data-r')); toast('Odkliknuto.'); }
+        } catch (e) { toast(errText(e)); b.disabled = false; return; }
+        S.apay = null; render();
+      };
+    });
   }
 
   // ---------- Stáj jezdců (jen správce) ----------
@@ -716,7 +835,7 @@
     var line = p.month.length ? '<b>' + trWord(n) + '</b> odjeto' + (pl ? ' · ' + pl + ' naplánováno' : '') : 'V tomhle měsíci bez tréninku';
     return '<button class="rider' + (p.month.length ? '' : ' idle') + '" data-sa="open" data-k="' + esc(p.key) + '">' +
       '<span class="r-num">' + esc(d.number || '–') + '</span><span class="r-main"><span class="r-name">' + esc(p.name) + (d.nick ? ' <small>' + esc(d.nick) + '</small>' : '') + '</span>' +
-      '<span class="r-tags"><span class="lvl l' + (d.level || 0) + '">' + esc(LEVELS[d.level || 0]) + '</span>' + (p.user_id ? '' : '<span class="lvl">bez účtu</span>') + (p.avg ? starsHtml(Math.round(p.avg)) : '') + '</span>' +
+      '<span class="r-tags"><span class="lvl l' + (d.level || 0) + '">' + esc(LEVELS[d.level || 0]) + '</span>' + (p.rider && p.rider.full_service ? '<span class="lvl fs">Full service</span>' : '') + (p.user_id ? '' : '<span class="lvl">bez účtu</span>') + (p.avg ? starsHtml(Math.round(p.avg)) : '') + '</span>' +
       '<span class="r-line">' + line + '</span>' + skillBar(p) +
       '<span class="r-foot">' + p.go + '/' + d.skills.length + ' dovedností · celkem ' + trWord(p.total) + (p.last ? ' · naposledy ' + esc(fmtDM.format(new Date(p.last))) : '') + '</span></span></button>';
   }
@@ -726,7 +845,8 @@
     var h = '<button class="link back" data-sa="close">‹ Zpět na stáj</button>';
     h += '<div class="box rider-id"><div class="row"><div><h3>' + esc(p.name) + '</h3>' + (d.nick ? '<p class="r-nick">' + esc(d.nick) + '</p>' : '') + '</div><span class="r-num big">' + esc(d.number || '–') + '</span></div>' +
       '<div class="r-tags"><span class="lvl l' + (d.level || 0) + '">' + esc(LEVELS[d.level || 0]) + '</span><span class="lvl">' + esc(d.license || 'Bez řidičáku') + '</span>' +
-      (d.goals || []).map(function (g) { return '<span class="lvl">' + esc(g) + '</span>'; }).join('') + (p.user_id ? '<span class="lvl ok">má účet v aplikaci</span>' : '<span class="lvl">bez účtu</span>') + '</div>';
+      (d.goals || []).map(function (g) { return '<span class="lvl">' + esc(g) + '</span>'; }).join('') + (p.user_id ? '<span class="lvl ok">má účet v aplikaci</span>' : '<span class="lvl">bez účtu</span>') + '</div>' +
+      (p.user_id ? '<label class="fs-toggle"><input type="checkbox" data-sa="fs"' + (p.rider && p.rider.full_service ? ' checked' : '') + '> <span><b>Full service</b> (měsíční spolupráce): rezervuje bez platby předem, fakturuješ mu později. Vidíš jen ty.</span></label>' : '');
     var c = [], phone = d.phone || p.phone;
     if (phone) c.push('📞 <a href="tel:' + esc(phone.replace(/\s+/g, '')) + '">' + esc(phone) + '</a>');
     if (d.email) c.push('✉ <a href="mailto:' + esc(d.email) + '">' + esc(d.email) + '</a>');
@@ -741,11 +861,13 @@
 
     // Tréninky v měsíci
     h += '<div class="box"><h3>Tréninky</h3>' + monthNav() +
-      '<p class="hint">V ' + esc(MONTHS2[+st.month.slice(5, 7) - 1]) + ': <b>' + trWord(p.done.length) + '</b> odjeto' + (p.planned.length ? ', ' + p.planned.length + ' naplánováno' : '') + '. Celkem v aplikaci ' + trWord(p.total) + '.</p>';
+      '<p class="hint">V ' + esc(MONTHS2[+st.month.slice(5, 7) - 1]) + ': <b>' + trWord(p.done.length) + '</b> odjeto' + (p.planned.length ? ', ' + p.planned.length + ' naplánováno' : '') + '. Celkem v aplikaci ' + trWord(p.total) + '.</p>' +
+      (function () { var fsr = p.month.filter(function (b) { return b.pay_status === 'full_service' && !b.cancelled; }); if (!fsr.length) return ''; var sum = fsr.reduce(function (a, b) { return a + (b.amount || 0); }, 0); return '<p class="lead">K fakturaci (full service) za ' + esc(MONTHS[+st.month.slice(5, 7) - 1]) + ': ' + esc(kc(sum)) + ' za ' + trWord(fsr.length) + '</p>'; })();
     if (!p.month.length) h += '<p class="hint">V tomhle měsíci žádný trénink.</p>';
     else h += '<ul class="people">' + p.month.map(function (b) {
       var past = new Date(b.ends_at) < now, note = (d.trainingNotes || {})[b.booking_id] || '';
-      var stt = b.cancelled ? '<span class="pill off">zrušeno</span>' : past ? '<span class="pill ok">odjeto</span>' : '<span class="pill low">naplánováno</span>';
+      var stt = (b.cancelled ? '<span class="pill off">zrušeno</span>' : past ? '<span class="pill ok">odjeto</span>' : '<span class="pill low">naplánováno</span>') +
+        (b.pay_status === 'paid' ? ' <span class="pill ok">zaplaceno</span>' : b.pay_status === 'pending' ? ' <span class="pill low">čeká na platbu</span>' : b.pay_status === 'full_service' ? ' <span class="pill fs">full service · ' + esc(kc(b.amount)) + '</span>' : '');
       return '<li class="tr-item"><div><b>' + esc(fmtDayShort.format(new Date(b.starts_at))) + ' ' + esc(timeRange(b)) + '</b> ' + stt +
         '<small>' + esc(normType(b.type)) + ' · ' + esc(b.title || 'Trénink') + (b.coach ? ' · ' + esc(b.coach) : '') + (b.seats > 1 ? ' · ' + seatWord(b.seats) : '') + (b.user_id ? '' : ' · zapsáno ručně (' + esc(b.name) + ')') + '</small>' +
         (b.stars ? '<span class="desc">' + starsHtml(b.stars) + (b.comment ? ' „' + esc(b.comment) + '“' : '') + '</span>' : '') +
@@ -818,6 +940,7 @@
     $all('[data-sa]', view).forEach(function (b) {
       var a = b.getAttribute('data-sa');
       b.onclick = async function (e) {
+        if (a === 'fs') { var pf = curPerson(); if (!pf) return; var on = b.checked; return saveRider(pf, function (d, r) { r.full_service = on; }).then(function () { toast(on ? 'Full service zapnutý.' : 'Full service vypnutý.'); }); }
         e.preventDefault();
         if (a === 'm-prev' || a === 'm-next' || a === 'm-now') {
           st.month = a === 'm-now' ? localParts(new Date().toISOString()).date.slice(0, 7) : shiftMonth(st.month, a === 'm-prev' ? -1 : 1);
@@ -882,7 +1005,7 @@
       '<label>Telefon<input id="bk-phone" type="tel" autocomplete="tel" value="' + esc(me.phone || '') + '"></label>' +
       '<label>Počet míst<select id="bk-seats">' + opts + '</select></label>' +
       '<label class="full">Poznámka (nepovinné)<textarea id="bk-note" placeholder="Např. jedu poprvé, půjčit motorku…"></textarea></label></div>' +
-      '<p class="hint">Ostatní uvidí jen tvoje křestní jméno a první písmeno příjmení. Telefon vidí jen trenér. Nic se neplatí předem.</p>' +
+      '<p class="hint">Ostatní uvidí jen tvoje křestní jméno a první písmeno příjmení. Telefon vidí jen trenér.</p>' +
       '<p class="err" id="bk-err" hidden></p>' +
       '<div class="actions"><button class="primary" type="submit" id="bk-go">Zarezervovat</button><button type="button" data-act="close">Zrušit</button></div></form></div>';
     var form = $('.sheet', root);
@@ -931,6 +1054,7 @@
   function bindView(r) {
     var view = $('#view');
     if (r === 'staj') { bindStaj(); return; }
+    if (r === 'sprava') bindAdminPay();
     $all('[data-filter]', view).forEach(function (b) { b.onclick = function () { S.filter = b.getAttribute('data-filter'); store('filter', S.filter); render(); }; });
     $all('[data-act]', view).forEach(function (b) {
       var act = b.getAttribute('data-act'), card = b.closest('[data-id]'), t = card && find(card.getAttribute('data-id'));
@@ -940,12 +1064,18 @@
         if (act === 'rate-open') { S.rateOpen = hc.getAttribute('data-b'); S.rateStars = 0; return render(); }
         if (act === 'rate-close') { S.rateOpen = null; return render(); }
         if (act === 'share') return shareTraining(t);
+        if (act === 'pay') return openPay(b.getAttribute('data-b'));
+        if (act === 'news-hide') { store('newsFeb', 1); return render(); }
         if (act === 'book') {
           if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
           var cnt = Math.min(S.seatPick[t.id] || 1, free(t), 6);
           b.disabled = true; b.textContent = 'Přihlašuji…';
-          try { await api.join(t.id, cnt); delete S.seatPick[t.id]; toast(cnt > 1 ? 'Zarezervováno ' + seatWord(cnt) + '.' : 'Jsi přihlášený na trénink.'); } catch (e) { toast(errText(e)); }
-          return refresh();
+          var nb = null;
+          try { nb = await api.join(t.id, cnt); delete S.seatPick[t.id]; } catch (e) { toast(errText(e)); }
+          await refresh();
+          if (nb && S.pay[nb] && S.pay[nb].pay_status === 'pending') { toast('Místo máš zablokované. Teď ještě zaplať.'); openPay(nb); }
+          else if (nb) toast(cnt > 1 ? 'Zarezervováno ' + seatWord(cnt) + '.' : 'Jsi přihlášený na trénink.');
+          return;
         }
         if (act === 'pick-add' || act === 'pick-sub') {
           var cur = S.seatPick[t.id] || 1;
@@ -968,7 +1098,7 @@
         if (act === 'push-on') { b.disabled = true; try { await pushOn(); } catch (e) { toast(errText(e)); b.disabled = false; } return; }
         if (act === 'push-off') { b.disabled = true; await pushOff(); return; }
         if (act === 'push-hide') { store('pushHide', 1); render(); return; }
-        if (act === 'logout') { await pushOff(true); await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.history = null; S.ratings = null; S.editing = null; S.peopleFor = null; location.hash = '#rozpis'; return refresh(); }
+        if (act === 'logout') { await pushOff(true); await api.logout(); S.isAdmin = false; S.signedIn = false; S.profile = null; S.history = null; S.ratings = null; S.editing = null; S.peopleFor = null; S.pay = {}; S.apay = null; location.hash = '#rozpis'; return refresh(); }
         if (act === 'edit') { S.editing = t.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
         if (act === 'edit-close') { S.editing = null; return render(); }
         if (act === 'copy-week') {

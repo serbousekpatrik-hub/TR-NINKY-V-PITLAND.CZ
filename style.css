@@ -256,3 +256,18 @@ form.inline{display:flex;gap:8px}
 .chips.wrap{flex-wrap:wrap;overflow:visible}
 .tr-item>div{flex:1;display:flex;flex-direction:column;gap:4px}
 .tr-note{min-height:40px;font-size:.9rem;padding:6px 8px;background:var(--surface)}
+
+/* ---------- Platby předem ---------- */
+.paybox{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#fff8e1;border:1.5px solid var(--accent);border-radius:10px;padding:10px 12px;color:#1b1600}
+.paybox small{display:block;color:#5b4a00;font-size:.85rem}
+.pay-due{border-left:6px solid var(--accent)}
+.qr{align-self:center;width:min(260px,70vw);background:#fff;border-radius:10px;padding:8px}
+.qr svg{display:block;width:100%;height:auto}
+.paydl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
+.paydl dt{color:var(--muted);font-size:.88rem}
+.paydl dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.lvl.fs,.pill.fs{background:#e8e0ff;color:#4b2fb0;border-color:transparent}
+.fs-toggle{flex-direction:row;align-items:flex-start;gap:10px;color:var(--ink);font-weight:500;background:var(--bg);border-radius:8px;padding:8px 10px}
+.fs-toggle input{width:20px;height:20px;flex:none;margin-top:2px}
+.news{background:#fff8e1;border:1.5px solid var(--accent);border-left:6px solid var(--kerb);color:#1b1600;border-radius:10px;padding:10px 12px;font-size:.95rem}
+.news .link{color:#5b4a00;margin-left:6px}
