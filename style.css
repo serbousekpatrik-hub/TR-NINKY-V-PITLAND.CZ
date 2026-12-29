@@ -206,3 +206,53 @@ body.dark .card .stars .on,body.dark .card .star-btn.on{color:var(--accent)}
 .seat-pick b{min-width:64px;text-align:center;font-size:.95rem}
 .seat-pick button{min-width:38px;padding-left:0;padding-right:0;font-size:1.1rem;line-height:1}
 .seat-pick button:disabled{opacity:.35}
+
+/* ---------- Stáj jezdců (správa) ---------- */
+.back{align-self:flex-start;color:var(--muted);font-weight:700;text-decoration:none}
+button.link.back{text-decoration:none}
+.staj-link{display:flex;flex-direction:column;gap:2px;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid #c9ccd1;border-left:6px solid var(--accent);border-radius:12px;padding:12px 16px;box-shadow:0 6px 18px rgba(21,25,30,.10)}
+.staj-link b{font-family:var(--display);font-size:1.25rem;text-transform:uppercase;letter-spacing:.03em}
+.staj-link span{font-size:.9rem;color:var(--muted)}
+.staj-month{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.staj-month b{font-family:var(--display);font-size:1.35rem;text-transform:uppercase;letter-spacing:.03em;min-width:9ch;text-align:center}
+.staj-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.staj-stats div{background:var(--bg);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;line-height:1.15}
+.staj-stats b{font-family:var(--display);font-weight:800;font-size:1.8rem;font-variant-numeric:tabular-nums}
+.staj-stats span{font-size:.78rem;color:var(--muted);font-weight:600}
+@media (max-width:480px){.staj-stats{grid-template-columns:repeat(2,1fr)}}
+.rider{display:flex;gap:14px;align-items:flex-start;text-align:left;width:100%;background:var(--surface);border:1px solid #c9ccd1;border-left:6px solid var(--kerb);border-radius:12px;padding:12px 14px;box-shadow:0 4px 14px rgba(21,25,30,.10);color:var(--ink);font-weight:400}
+.rider.idle{border-left-color:var(--line);opacity:.85}
+.r-num{font-family:var(--display);font-weight:800;font-size:2rem;line-height:1;color:var(--accent);min-width:1.6ch;text-align:center}
+.r-num.big{font-size:3rem}
+.r-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.r-name{font-family:var(--display);font-weight:800;font-size:1.3rem;line-height:1.1}
+.r-name small,.r-nick{font-family:var(--body);font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);margin:0}
+.r-tags{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.lvl{font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.lvl.l1{background:#fff3cd;color:#8a5a00;border-color:transparent}
+.lvl.l2{background:#dff3e7;color:var(--ok);border-color:transparent}
+.lvl.l3{background:var(--kerb);color:#fff;border-color:transparent}
+.lvl.ok{color:var(--ok);border-color:var(--ok)}
+.r-line{font-size:.95rem}
+.r-foot{font-size:.8rem;color:var(--muted)}
+.sk-bar{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden}
+.sk-bar i{flex:1;background:var(--line)}
+.sk-bar i.work{background:var(--accent)}
+.sk-bar i.go{background:var(--ok)}
+.r-contact{margin:0;font-size:.95rem;line-height:1.7}
+.gear{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.gear div{background:var(--bg);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column}
+.gear span{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.gear b{font-family:var(--display);font-size:1.3rem}
+.skills{display:flex;flex-direction:column;gap:5px}
+.skill{display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:left;width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 10px;font-weight:500;min-height:0}
+.skill i{width:16px;height:16px;border-radius:4px;border:2px solid var(--line);flex:none}
+.skill.s1 i{background:var(--accent);border-color:var(--accent)}
+.skill.s2 i{background:var(--ok);border-color:var(--ok)}
+.skill span{flex:1}
+.skill em{font-style:normal;font-size:.75rem;font-weight:700;text-transform:uppercase;color:var(--muted)}
+.skill.s1 em{color:var(--warn)}.skill.s2 em{color:var(--ok)}
+form.inline{display:flex;gap:8px}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.tr-item>div{flex:1;display:flex;flex-direction:column;gap:4px}
+.tr-note{min-height:40px;font-size:.9rem;padding:6px 8px;background:var(--surface)}

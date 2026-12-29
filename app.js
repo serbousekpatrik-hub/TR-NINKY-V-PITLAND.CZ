@@ -121,13 +121,22 @@
       },
       async deleteTraining(id) { return unwrap(await sb.from('trainings').delete().eq('id', id)); },
       async addBooking(trainingId, f) { return unwrap(await sb.from('bookings').insert({ training_id: trainingId, name: f.name, phone: f.phone || '', seats: f.seats || 1, note: f.note || '' })); },
-      async removeBooking(id) { return unwrap(await sb.from('bookings').delete().eq('id', id)); }
+      async removeBooking(id) { return unwrap(await sb.from('bookings').delete().eq('id', id)); },
+      async stableTrainings(from, to) { return unwrap(await sb.rpc('stable_trainings', { p_from: from, p_to: to })) || []; },
+      async stableTotals() { return unwrap(await sb.rpc('stable_totals')) || []; },
+      async riders() { return unwrap(await sb.from('riders').select('id,user_id,name,aliases,data,updated_at')) || []; },
+      async allProfiles() { return unwrap(await sb.from('profiles').select('user_id,name,phone,created_at')) || []; },
+      async saveRider(r) {
+        var row = { user_id: r.user_id || null, name: r.name, aliases: r.aliases || [], data: r.data || {}, updated_at: new Date().toISOString() };
+        var q = r.id ? sb.from('riders').update(row).eq('id', r.id) : sb.from('riders').insert(row);
+        return unwrap(await q.select('id,user_id,name,aliases,data,updated_at').single());
+      }
     };
   }
 
   function demoApi() {
     function at(days, h, m) { var d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m || 0, 0, 0); return d.toISOString(); }
-    var uid = null, admin = false, seq = 1, prof = null, hist = {};
+    var uid = null, admin = false, seq = 1, prof = null, hist = {}, R = [];
     var T = [
       { id: 't1', starts_at: at(1, 16), ends_at: at(1, 18), type: 'Trial', title: 'Trial pro začátečníky', coach: 'Honza', capacity: 8, price: '600 Kč na místě', note: 'Technika jízdy v terénu, rovnováha, překážky.', cancelled: false },
       { id: 't2', starts_at: at(3, 9), ends_at: at(3, 12), type: 'Okruh', title: 'Okruh: stopa a brzdění', coach: 'Pepa', capacity: 10, price: '900 Kč na místě', note: 'Pro jezdce, kteří už jezdí samostatně.', cancelled: false },
@@ -199,7 +208,15 @@
       },
       deleteTraining: function (id) { T = T.filter(function (x) { return x.id !== id; }); B = B.filter(function (b) { return b.training_id !== id; }); return wait(); },
       addBooking: function (tid, f) { B.push({ id: 'n' + (seq++), training_id: tid, user_id: null, name: f.name, phone: f.phone || '', seats: f.seats || 1, note: '' }); return wait(); },
-      removeBooking: function (id) { B = B.filter(function (b) { return b.id !== id; }); return wait(); }
+      removeBooking: function (id) { B = B.filter(function (b) { return b.id !== id; }); return wait(); },
+      stableTrainings: function (from, to) {
+        return wait(B.map(function (b) { var t = T.filter(function (x) { return x.id === b.training_id; })[0] || {}; return { booking_id: b.id, user_id: b.user_id, name: b.name, phone: b.phone, seats: b.seats, note: b.note, training_id: t.id, starts_at: t.starts_at, ends_at: t.ends_at, type: t.type, title: t.title, coach: t.coach, cancelled: t.cancelled, stars: null, comment: null }; })
+          .filter(function (x) { return x.starts_at >= from && x.starts_at < to; }));
+      },
+      stableTotals: function () { var o = {}; B.forEach(function (b) { var t = T.filter(function (x) { return x.id === b.training_id; })[0] || {}; var k = b.user_id || 'n' + b.name; o[k] = o[k] || { user_id: b.user_id, name: b.name, total: 0, last_at: null, first_at: t.starts_at }; o[k].total++; if (new Date(t.starts_at) < new Date() && (!o[k].last_at || t.starts_at > o[k].last_at)) o[k].last_at = t.starts_at; }); return wait(Object.keys(o).map(function (k) { return o[k]; })); },
+      riders: function () { return wait(R.slice()); },
+      allProfiles: function () { return wait(uid ? [{ user_id: uid, name: prof.name, phone: prof.phone, created_at: new Date().toISOString() }] : []); },
+      saveRider: function (r) { r = Object.assign({}, r); if (!r.id) r.id = 'r' + (seq++); R = R.filter(function (x) { return x.id !== r.id; }); R.push(r); return wait(r); }
     };
   }
 
@@ -276,11 +293,11 @@
   }
 
   // ---------- rendering ----------
-  function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'ucet', 'navod', 'sprava'].indexOf(h) >= 0 ? h : 'rozpis'; }
+  function route() { var h = (location.hash || '#rozpis').slice(1); return ['rozpis', 'moje', 'ucet', 'navod', 'sprava', 'staj'].indexOf(h) >= 0 ? h : 'rozpis'; }
 
   function render() {
     var r = route();
-    $all('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-tab') === r); });
+    $all('#tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-tab') === (r === 'staj' ? 'sprava' : r)); });
     $('#tab-admin').hidden = !S.isAdmin;
     $('#tab-admin').innerHTML = 'Správa' + (S.isAdmin && S.inbox.length ? ' <span class="dot">' + S.inbox.length + '</span>' : '');
     S.dirty = false;
@@ -291,6 +308,7 @@
     else if (r === 'moje') html += viewMine();
     else if (r === 'ucet') html += viewAccount();
     else if (r === 'navod') html += viewGuide();
+    else if (r === 'staj') html += viewStaj();
     else html += viewAdmin();
     $('#view').innerHTML = html;
     bindView(r);
@@ -481,7 +499,7 @@
       '<label class="full">Telefon<input id="pf-phone" type="tel" value="' + esc(p.phone) + '"></label></div>' +
       '<p class="err" id="pf-err" hidden></p><div class="actions"><button class="primary" type="submit">Uložit</button><button type="button" class="small" data-act="logout">Odhlásit se</button></div></form>' +
       pushBox(false) +
-      (S.isAdmin ? '<a class="btn" href="#sprava">Otevřít správu tréninků</a>' : '');
+      (S.isAdmin ? '<div class="actions"><a class="btn" href="#sprava">Otevřít správu tréninků</a><a class="btn" href="#staj">🏍️ Stáj jezdců</a></div>' : '');
   }
 
   async function afterSignIn() {
@@ -503,6 +521,7 @@
   function viewAdmin() {
     if (!S.isAdmin) return '<div class="empty">Správa je jen pro trenéra. Přihlas se v záložce <a href="#ucet">Účet</a> trenérským účtem.</div>';
     var h = '<div class="actions" style="justify-content:space-between"><span class="hint">Přihlášen: ' + esc(S.adminEmail) + '</span><button class="small" data-act="logout">Odhlásit</button></div>';
+    h += '<a class="staj-link" href="#staj"><b>🏍️ Stáj jezdců</b><span>Kdo jak na tom je a jaké měl tréninky v měsíci</span></a>';
     h += inboxBox();
     h += shareBox();
     var editing = S.editing && S.list.filter(function (t) { return t.id === S.editing; })[0];
@@ -579,6 +598,278 @@
       '<label>Míst<input name="k" type="number" min="1" max="6" value="1"></label><div class="actions" style="align-items:flex-end"><button class="small primary" type="submit">Přidat</button></div></form></div>';
   }
 
+  // ---------- Stáj jezdců (jen správce) ----------
+  // Karty klientů: kdo jak na tom je + jaké měl v měsíci tréninky (z rezervací).
+  var LEVELS = ['Začátečník', 'Mírně pokročilý', 'Pokročilý', 'Závodní'];
+  var LICENSES = ['Bez řidičáku', 'A1', 'A2', 'A'];
+  var GOALS = ['Silnice', 'Dráha / okruh', 'Offroad / enduro', 'Závody', 'Radost z jízdy'];
+  var SKILLS = ['Základní ovládání (spojka, plyn, řazení)', 'Rozjezd a plynulé zastavení', 'Pomalá jízda a balancování',
+    'Brzdění – přední a zadní', 'Nouzové brzdění', 'Průjezd zatáčkou a náklon', 'Technika pohledu do zatáčky',
+    'Plynulé řazení pod zátěží', 'Vyhýbací manévr', 'Jízda v provozu a koloně', 'Jízda za mokra / snížená přilnavost',
+    'Práce s plynem a akcelerace', 'Trail braking (pokročilé brzdění)', 'Práce s tělem (hang-off)', 'Ideální stopa na okruhu'];
+  var MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
+  var MONTHS2 = ['lednu', 'únoru', 'březnu', 'dubnu', 'květnu', 'červnu', 'červenci', 'srpnu', 'září', 'říjnu', 'listopadu', 'prosinci'];
+  var PLACEHOLDER = /^(klient( z)? pitland(u)?|pitland)$/i;
+  S.staj = { month: localParts(new Date().toISOString()).date.slice(0, 7), rows: null, totals: null, riders: null, profiles: null, sel: null, q: '', edit: false, loading: false };
+
+  function normName(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+  function monthRange(m) {
+    var y = +m.slice(0, 4), mo = +m.slice(5, 7), ny = mo === 12 ? y + 1 : y, nm = mo === 12 ? 1 : mo + 1;
+    return { from: toIso(m + '-01', '00:00'), to: toIso(ny + '-' + ('0' + nm).slice(-2) + '-01', '00:00') };
+  }
+  function shiftMonth(m, d) { var y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1 + d; y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12; return y + '-' + ('0' + (mo + 1)).slice(-2); }
+  function monthName(m) { var n = MONTHS[+m.slice(5, 7) - 1]; return n.charAt(0).toUpperCase() + n.slice(1) + ' ' + m.slice(0, 4); }
+  function trWord(n) { return n + (n === 1 ? ' trénink' : n >= 2 && n <= 4 ? ' tréninky' : ' tréninků'); }
+  function riderData(r) {
+    var d = Object.assign({ nick: '', number: '', phone: '', email: '', kin: '', age: '', license: 'Bez řidičáku', level: 0, goals: [], startDate: '', longGoals: '', notes: '', gearHelmet: '', gearSuit: '', gearBoots: '', gearGloves: '', achievements: [], trainingNotes: {} }, (r && r.data) || {});
+    if (!Array.isArray(d.skills) || !d.skills.length) d.skills = SKILLS.map(function (n) { return { name: n, status: 0 }; });
+    return d;
+  }
+
+  async function loadStaj(full) {
+    var st = S.staj; if (st.loading) return; st.loading = true;
+    var rg = monthRange(st.month);
+    try {
+      var jobs = [api.stableTrainings(rg.from, rg.to)];
+      if (full || st.riders === null) jobs.push(api.stableTotals(), api.riders(), api.allProfiles());
+      var res = await Promise.all(jobs);
+      st.rows = res[0] || [];
+      if (res.length > 1) { st.totals = res[1] || []; st.riders = res[2] || []; st.profiles = res[3] || []; }
+    } catch (e) { st.rows = st.rows || []; st.totals = st.totals || []; st.riders = st.riders || []; st.profiles = st.profiles || []; toast(errText(e)); }
+    st.loading = false;
+    if (route() === 'staj') render();
+  }
+
+  // Sloučí účty, karty jezdců, ručně zapsaná jména a rezervace do jednoho seznamu lidí.
+  function stajPeople() {
+    var st = S.staj, P = {}, alias = {};
+    function add(k, name) { if (!P[k]) P[k] = { key: k, user_id: k.indexOf('u:') === 0 ? k.slice(2) : null, name: name, rider: null, phone: '', month: [], total: 0, last: null, first: null }; return P[k]; }
+    (st.riders || []).forEach(function (r) {
+      var k = r.user_id ? 'u:' + r.user_id : 'n:' + normName(r.name);
+      var p = add(k, r.name); p.rider = r; p.name = r.name;
+      (r.aliases || []).concat(r.user_id ? [] : [r.name]).forEach(function (a) { alias[normName(a)] = k; });
+    });
+    (st.profiles || []).forEach(function (pr) { var p = add('u:' + pr.user_id, pr.name); if (!p.rider) p.name = pr.name; p.phone = pr.phone || p.phone; p.joined = pr.created_at; });
+    function keyOf(uid, name) { return uid ? 'u:' + uid : (alias[normName(name)] || 'n:' + normName(name)); }
+    (st.totals || []).forEach(function (t) {
+      if (!t.user_id && PLACEHOLDER.test(normName(t.name))) return;
+      var p = add(keyOf(t.user_id, t.name), t.name);
+      p.total += t.total;
+      if (t.last_at && (!p.last || t.last_at > p.last)) p.last = t.last_at;
+      if (t.first_at && (!p.first || t.first_at < p.first)) p.first = t.first_at;
+    });
+    (st.rows || []).forEach(function (b) {
+      if (!b.user_id && PLACEHOLDER.test(normName(b.name))) return;
+      var p = add(keyOf(b.user_id, b.name), b.name);
+      p.month.push(b); if (!p.phone && b.phone) p.phone = b.phone;
+    });
+    return Object.keys(P).map(function (k) {
+      var p = P[k], d = riderData(p.rider);
+      p.d = d;
+      p.done = p.month.filter(function (b) { return !b.cancelled && new Date(b.ends_at) < new Date(); });
+      p.planned = p.month.filter(function (b) { return !b.cancelled && new Date(b.ends_at) >= new Date(); });
+      var rated = p.month.filter(function (b) { return b.stars; });
+      p.avg = rated.length ? rated.reduce(function (a, b) { return a + b.stars; }, 0) / rated.length : 0;
+      p.go = d.skills.filter(function (s) { return s.status === 2; }).length;
+      p.work = d.skills.filter(function (s) { return s.status === 1; }).length;
+      return p;
+    });
+  }
+
+  function skillBar(p) {
+    var h = '<div class="sk-bar" aria-label="Zvládá ' + p.go + ' z ' + p.d.skills.length + ' dovedností">';
+    p.d.skills.forEach(function (s, i) { h += '<i class="' + (i < p.go ? 'go' : i < p.go + p.work ? 'work' : '') + '"></i>'; });
+    return h + '</div>';
+  }
+  function monthNav() {
+    var st = S.staj, cur = localParts(new Date().toISOString()).date.slice(0, 7);
+    return '<div class="staj-month"><button class="small" data-sa="m-prev" aria-label="Předchozí měsíc">‹</button><b>' + esc(monthName(st.month)) + '</b>' +
+      '<button class="small" data-sa="m-next" aria-label="Další měsíc">›</button>' + (st.month !== cur ? '<button class="link" data-sa="m-now">tento měsíc</button>' : '') + '</div>';
+  }
+
+  function viewStaj() {
+    if (!S.isAdmin) return '<div class="empty">Stáj jezdců vidí jen trenér. Přihlas se v záložce <a href="#ucet">Účet</a> trenérským účtem.</div>';
+    var st = S.staj;
+    if (st.riders === null || st.rows === null) { loadStaj(true); return '<a class="back" href="#sprava">‹ Zpět do správy</a><div class="empty">Načítám stáj…</div>'; }
+    var people = stajPeople();
+    if (st.sel) { var sel = people.filter(function (p) { return p.key === st.sel; })[0]; if (sel) return riderView(sel, people); st.sel = null; }
+    var q = normName(st.q);
+    var list = people.filter(function (p) { return !q || normName(p.name).indexOf(q) >= 0 || normName(p.d.nick).indexOf(q) >= 0; });
+    list.sort(function (a, b) { return (b.month.length - a.month.length) || ((b.last || '') > (a.last || '') ? 1 : (b.last || '') < (a.last || '') ? -1 : 0) || a.name.localeCompare(b.name, 'cs'); });
+    var active = people.filter(function (p) { return p.done.length || p.planned.length; });
+    var nDone = people.reduce(function (a, p) { return a + p.done.length; }, 0), nPlan = people.reduce(function (a, p) { return a + p.planned.length; }, 0);
+    var rated = (st.rows || []).filter(function (b) { return b.stars; });
+    var h = '<a class="back" href="#sprava">‹ Zpět do správy</a>' +
+      '<div class="box staj-head"><h3>🏍️ Stáj jezdců</h3><p class="hint">Vidíš jen ty jako trenér. Tréninky se berou z rezervací v aplikaci, kartu jezdce doplňuješ ty.</p>' + monthNav() +
+      '<div class="staj-stats"><div><b>' + active.length + '</b><span>jezdců trénovalo</span></div><div><b>' + nDone + '</b><span>odjeto</span></div><div><b>' + nPlan + '</b><span>naplánováno</span></div>' +
+      '<div><b>' + (rated.length ? (rated.reduce(function (a, b) { return a + b.stars; }, 0) / rated.length).toFixed(1).replace('.', ',') : '–') + '</b><span>průměr hodnocení</span></div></div>' +
+      '<input id="staj-q" type="search" placeholder="Hledat jezdce…" value="' + esc(st.q) + '" autocomplete="off"></div>';
+    var withT = list.filter(function (p) { return p.month.length; }), without = list.filter(function (p) { return !p.month.length; });
+    h += '<div class="day">Trénovali v ' + esc(MONTHS2[+st.month.slice(5, 7) - 1]) + ' (' + withT.length + ')</div>';
+    h += withT.length ? withT.map(riderCard).join('') : '<div class="empty">V tomhle měsíci zatím nikdo.</div>';
+    if (without.length) h += '<div class="day">Ostatní jezdci (' + without.length + ')</div>' + without.map(riderCard).join('');
+    return h;
+  }
+
+  function riderCard(p) {
+    var d = p.d, n = p.done.length, pl = p.planned.length;
+    var line = p.month.length ? '<b>' + trWord(n) + '</b> odjeto' + (pl ? ' · ' + pl + ' naplánováno' : '') : 'V tomhle měsíci bez tréninku';
+    return '<button class="rider' + (p.month.length ? '' : ' idle') + '" data-sa="open" data-k="' + esc(p.key) + '">' +
+      '<span class="r-num">' + esc(d.number || '–') + '</span><span class="r-main"><span class="r-name">' + esc(p.name) + (d.nick ? ' <small>' + esc(d.nick) + '</small>' : '') + '</span>' +
+      '<span class="r-tags"><span class="lvl l' + (d.level || 0) + '">' + esc(LEVELS[d.level || 0]) + '</span>' + (p.user_id ? '' : '<span class="lvl">bez účtu</span>') + (p.avg ? starsHtml(Math.round(p.avg)) : '') + '</span>' +
+      '<span class="r-line">' + line + '</span>' + skillBar(p) +
+      '<span class="r-foot">' + p.go + '/' + d.skills.length + ' dovedností · celkem ' + trWord(p.total) + (p.last ? ' · naposledy ' + esc(fmtDM.format(new Date(p.last))) : '') + '</span></span></button>';
+  }
+
+  function riderView(p, people) {
+    var d = p.d, st = S.staj, now = new Date();
+    var h = '<button class="link back" data-sa="close">‹ Zpět na stáj</button>';
+    h += '<div class="box rider-id"><div class="row"><div><h3>' + esc(p.name) + '</h3>' + (d.nick ? '<p class="r-nick">' + esc(d.nick) + '</p>' : '') + '</div><span class="r-num big">' + esc(d.number || '–') + '</span></div>' +
+      '<div class="r-tags"><span class="lvl l' + (d.level || 0) + '">' + esc(LEVELS[d.level || 0]) + '</span><span class="lvl">' + esc(d.license || 'Bez řidičáku') + '</span>' +
+      (d.goals || []).map(function (g) { return '<span class="lvl">' + esc(g) + '</span>'; }).join('') + (p.user_id ? '<span class="lvl ok">má účet v aplikaci</span>' : '<span class="lvl">bez účtu</span>') + '</div>';
+    var c = [], phone = d.phone || p.phone;
+    if (phone) c.push('📞 <a href="tel:' + esc(phone.replace(/\s+/g, '')) + '">' + esc(phone) + '</a>');
+    if (d.email) c.push('✉ <a href="mailto:' + esc(d.email) + '">' + esc(d.email) + '</a>');
+    if (d.age) c.push('🎂 ' + esc(d.age) + ' let');
+    if (d.kin) c.push('👪 ' + esc(d.kin));
+    var since = d.startDate ? fmtDM.format(new Date(d.startDate + 'T12:00:00Z')) : (p.first ? fmtDM.format(new Date(p.first)) : '');
+    if (since) c.push('🏁 jezdí od ' + esc(since));
+    if (c.length) h += '<p class="r-contact">' + c.join('<br>') + '</p>';
+    h += '<div class="gear"><div><span>Helma</span><b>' + esc(d.gearHelmet || '–') + '</b></div><div><span>Kombinéza</span><b>' + esc(d.gearSuit || '–') + '</b></div><div><span>Boty</span><b>' + esc(d.gearBoots || '–') + '</b></div><div><span>Rukavice</span><b>' + esc(d.gearGloves || '–') + '</b></div></div>' +
+      '<div class="actions"><button class="small" data-sa="edit">' + (st.edit ? 'Zavřít úpravy' : 'Upravit údaje') + '</button></div></div>';
+    if (st.edit) h += riderForm(p);
+
+    // Tréninky v měsíci
+    h += '<div class="box"><h3>Tréninky</h3>' + monthNav() +
+      '<p class="hint">V ' + esc(MONTHS2[+st.month.slice(5, 7) - 1]) + ': <b>' + trWord(p.done.length) + '</b> odjeto' + (p.planned.length ? ', ' + p.planned.length + ' naplánováno' : '') + '. Celkem v aplikaci ' + trWord(p.total) + '.</p>';
+    if (!p.month.length) h += '<p class="hint">V tomhle měsíci žádný trénink.</p>';
+    else h += '<ul class="people">' + p.month.map(function (b) {
+      var past = new Date(b.ends_at) < now, note = (d.trainingNotes || {})[b.booking_id] || '';
+      var stt = b.cancelled ? '<span class="pill off">zrušeno</span>' : past ? '<span class="pill ok">odjeto</span>' : '<span class="pill low">naplánováno</span>';
+      return '<li class="tr-item"><div><b>' + esc(fmtDayShort.format(new Date(b.starts_at))) + ' ' + esc(timeRange(b)) + '</b> ' + stt +
+        '<small>' + esc(normType(b.type)) + ' · ' + esc(b.title || 'Trénink') + (b.coach ? ' · ' + esc(b.coach) : '') + (b.seats > 1 ? ' · ' + seatWord(b.seats) : '') + (b.user_id ? '' : ' · zapsáno ručně (' + esc(b.name) + ')') + '</small>' +
+        (b.stars ? '<span class="desc">' + starsHtml(b.stars) + (b.comment ? ' „' + esc(b.comment) + '“' : '') + '</span>' : '') +
+        '<textarea class="tr-note" data-tn="' + esc(b.booking_id) + '" placeholder="Poznámka trenéra k tréninku (co šlo, co příště)…" maxlength="1000">' + esc(note) + '</textarea></div></li>';
+    }).join('') + '</ul>';
+    h += '</div>';
+
+    // Dovednosti
+    h += '<div class="box"><h3>Dovednosti</h3>' + skillBar(p) + '<p class="hint"><b>' + p.go + '</b> zvládá · ' + p.work + ' nacvičuje · ' + (d.skills.length - p.go - p.work) + ' zatím ne. Klikni pro změnu.</p><div class="skills">' +
+      d.skills.map(function (s, i) { return '<button class="skill s' + s.status + '" data-sa="skill" data-i="' + i + '"><i></i><span>' + esc(s.name) + '</span><em>' + (s.status === 2 ? 'zvládá' : s.status === 1 ? 'nacvičuje' : '—') + '</em></button>'; }).join('') +
+      '</div><form class="inline" data-sf="skill-add"><input name="v" placeholder="Vlastní dovednost…" maxlength="80"><button class="small" type="submit">Přidat</button></form></div>';
+
+    // Cíle a poznámky
+    h += '<div class="box"><h3>Cíle a poznámky</h3><label>Dlouhodobé cíle<textarea data-field="longGoals" placeholder="Kam jezdec směřuje, cíl na sezónu…">' + esc(d.longGoals) + '</textarea></label>' +
+      '<label>Poznámky trenéra<textarea data-field="notes" placeholder="Na co si dát pozor, co mu sedí…">' + esc(d.notes) + '</textarea></label><p class="hint">Uloží se samo, jakmile klikneš jinam.</p></div>';
+
+    // Milníky
+    var ach = (d.achievements || []).slice().sort(function (a, b) { return (b.date || '') > (a.date || '') ? 1 : -1; });
+    h += '<div class="box"><h3>Co už dokázal</h3>' + (ach.length ? '<ul class="people">' + ach.map(function (a) {
+      return '<li><div>🏅 <b>' + esc(a.text) + '</b><small>' + esc(a.date ? fmtDM.format(new Date(a.date + 'T12:00:00Z')) : '') + '</small></div><button class="small danger" data-sa="ach-rm" data-id="' + esc(a.id) + '">×</button></li>';
+    }).join('') + '</ul>' : '<p class="hint">Zapiš milníky: první okruh, zvládnuté brzdění, překonaný strach.</p>') +
+      '<form class="inline" data-sf="ach-add"><input name="v" placeholder="Nový milník…" maxlength="200"><button class="small primary" type="submit">Zapsat</button></form></div>';
+
+    // Spojení ručních zápisů
+    if (!p.user_id || (p.rider && (p.rider.aliases || []).length)) {
+      var others = people.filter(function (o) { return o.key !== p.key && (o.user_id || o.rider); }).sort(function (a, b) { return a.name.localeCompare(b.name, 'cs'); });
+      h += '<div class="box"><h3>Spojit zápisy</h3>';
+      if (p.rider && (p.rider.aliases || []).length) h += '<p class="hint">Patří sem i ruční zápisy jako: ' + p.rider.aliases.map(function (a) { return '<b>' + esc(a) + '</b> <button class="link" data-sa="alias-rm" data-a="' + esc(a) + '">odpojit</button>'; }).join(', ') + '</p>';
+      if (!p.user_id && !p.rider) h += '<p class="hint">„' + esc(p.name) + '“ je jméno z ručního zápisu. Pokud je to někdo, kdo už ve stáji je (např. má účet), spoj ho a tréninky se sečtou.</p>' +
+        '<form class="inline" data-sf="merge"><select name="to"><option value="">Vyber jezdce…</option>' + others.map(function (o) { return '<option value="' + esc(o.key) + '">' + esc(o.name) + '</option>'; }).join('') + '</select><button class="small primary" type="submit">Spojit</button></form>';
+      h += '</div>';
+    }
+    return h;
+  }
+
+  function riderForm(p) {
+    var d = p.d;
+    function inp(id, lab, val, extra) { return '<label>' + lab + '<input id="rf-' + id + '" value="' + esc(val) + '"' + (extra || '') + '></label>'; }
+    return '<form class="box" data-sf="rider"><h3>Údaje jezdce</h3><div class="fields">' +
+      '<label class="full">Jméno a příjmení<input id="rf-name" required value="' + esc(p.name) + '"></label>' +
+      inp('nick', 'Přezdívka', d.nick) + inp('number', 'Startovní číslo', d.number, ' inputmode="numeric"') +
+      inp('phone', 'Telefon', d.phone || p.phone, ' type="tel"') + inp('email', 'E-mail', d.email, ' type="email"') +
+      inp('age', 'Věk', d.age, ' inputmode="numeric"') + inp('kin', 'Rodinný kontakt', d.kin) +
+      '<label>Řidičák<select id="rf-license">' + LICENSES.map(function (l) { return '<option' + (l === d.license ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></label>' +
+      '<label>Úroveň<select id="rf-level">' + LEVELS.map(function (l, i) { return '<option value="' + i + '"' + (i === (d.level || 0) ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></label>' +
+      '<label class="full">Jezdí od<input id="rf-start" type="date" value="' + esc(d.startDate) + '"></label>' +
+      '<div class="full"><label>Zaměření</label><div class="chips wrap">' + GOALS.map(function (g) { return '<button type="button" class="chip' + ((d.goals || []).indexOf(g) >= 0 ? ' on' : '') + '" data-goal="' + esc(g) + '">' + esc(g) + '</button>'; }).join('') + '</div></div>' +
+      inp('gh', 'Helma', d.gearHelmet) + inp('gs', 'Kombinéza', d.gearSuit) + inp('gb', 'Boty', d.gearBoots) + inp('gg', 'Rukavice', d.gearGloves) +
+      '</div><div class="actions"><button class="primary" type="submit">Uložit</button><button type="button" class="small" data-sa="edit">Zrušit</button></div></form>';
+  }
+
+  function curPerson() { var k = S.staj.sel; return stajPeople().filter(function (p) { return p.key === k; })[0]; }
+  // Uloží kartu (založí ji, pokud ještě není). change(d, rider) upraví data na místě.
+  async function saveRider(p, change, quiet) {
+    var r = p.rider ? JSON.parse(JSON.stringify(p.rider)) : { id: null, user_id: p.user_id, name: p.name, aliases: [], data: {} };
+    var d = riderData(r); change(d, r); r.data = d;
+    try {
+      var saved = await api.saveRider(r);
+      var list = S.staj.riders.filter(function (x) { return x.id !== saved.id; }); list.push(saved); S.staj.riders = list;
+      if (!p.user_id) S.staj.sel = 'n:' + normName(saved.name);
+      if (!quiet) toast('Uloženo.');
+    } catch (e) { toast(errText(e)); }
+    render();
+  }
+
+  function bindStaj() {
+    var view = $('#view'), st = S.staj;
+    var q = $('#staj-q', view);
+    if (q) q.oninput = function () { st.q = q.value; var pos = q.selectionStart; render(); var n = $('#staj-q'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
+    $all('[data-sa]', view).forEach(function (b) {
+      var a = b.getAttribute('data-sa');
+      b.onclick = async function (e) {
+        e.preventDefault();
+        if (a === 'm-prev' || a === 'm-next' || a === 'm-now') {
+          st.month = a === 'm-now' ? localParts(new Date().toISOString()).date.slice(0, 7) : shiftMonth(st.month, a === 'm-prev' ? -1 : 1);
+          st.rows = null; render(); return loadStaj(false);
+        }
+        if (a === 'open') { st.sel = b.getAttribute('data-k'); st.edit = false; render(); window.scrollTo(0, 0); return; }
+        if (a === 'close') { st.sel = null; st.edit = false; render(); return; }
+        if (a === 'edit') { st.edit = !st.edit; return render(); }
+        var p = curPerson(); if (!p) return;
+        if (a === 'skill') { var i = +b.getAttribute('data-i'); return saveRider(p, function (d) { d.skills[i].status = (d.skills[i].status + 1) % 3; }, true); }
+        if (a === 'ach-rm') { var id = b.getAttribute('data-id'); return saveRider(p, function (d) { d.achievements = d.achievements.filter(function (x) { return x.id !== id; }); }, true); }
+        if (a === 'alias-rm') { var al = b.getAttribute('data-a'); return saveRider(p, function (d, r) { r.aliases = (r.aliases || []).filter(function (x) { return x !== al; }); }); }
+      };
+    });
+    $all('[data-goal]', view).forEach(function (g) { g.onclick = function () { g.classList.toggle('on'); }; });
+    $all('textarea[data-field]', view).forEach(function (t) {
+      t.onblur = function () { var p = curPerson(), f = t.getAttribute('data-field'); if (p && (p.d[f] || '') !== t.value) saveRider(p, function (d) { d[f] = t.value; }, true).then(function () { toast('Uloženo.'); }); };
+    });
+    $all('textarea[data-tn]', view).forEach(function (t) {
+      t.onblur = function () { var p = curPerson(), id = t.getAttribute('data-tn'); if (p && ((p.d.trainingNotes || {})[id] || '') !== t.value) saveRider(p, function (d) { d.trainingNotes = d.trainingNotes || {}; if (t.value.trim()) d.trainingNotes[id] = t.value.trim(); else delete d.trainingNotes[id]; }, true).then(function () { toast('Poznámka uložena.'); }); };
+    });
+    $all('form[data-sf]', view).forEach(function (f) {
+      f.onsubmit = async function (e) {
+        e.preventDefault();
+        var kind = f.getAttribute('data-sf'), p = curPerson(); if (!p) return;
+        var v = f.v ? f.v.value.trim() : '';
+        if (kind === 'skill-add') { if (!v) return; return saveRider(p, function (d) { d.skills.push({ name: v, status: 0 }); }, true); }
+        if (kind === 'ach-add') { if (!v) return; return saveRider(p, function (d) { d.achievements.push({ id: String(Date.now()), date: localParts(new Date().toISOString()).date, text: v }); }, true); }
+        if (kind === 'merge') {
+          var to = f.to.value; if (!to) return;
+          var target = stajPeople().filter(function (o) { return o.key === to; })[0]; if (!target) return;
+          var name = p.name;
+          st.sel = target.key;
+          await saveRider(target, function (d, r) { r.aliases = (r.aliases || []).filter(function (x) { return normName(x) !== normName(name); }).concat([name]); });
+          st.sel = target.key; return render();
+        }
+        if (kind === 'rider') {
+          var nm = $('#rf-name').value.trim(); if (nm.length < 2) { $('#rf-name').focus(); return; }
+          var goals = $all('[data-goal].on', f).map(function (g) { return g.getAttribute('data-goal'); });
+          st.edit = false;
+          return saveRider(p, function (d, r) {
+            if (!p.user_id && r.id && normName(nm) !== normName(r.name)) r.aliases = (r.aliases || []).concat([r.name]);
+            r.name = nm;
+            d.nick = $('#rf-nick').value.trim(); d.number = $('#rf-number').value.trim(); d.phone = $('#rf-phone').value.trim(); d.email = $('#rf-email').value.trim();
+            d.age = $('#rf-age').value.trim(); d.kin = $('#rf-kin').value.trim(); d.license = $('#rf-license').value; d.level = +$('#rf-level').value; d.startDate = $('#rf-start').value;
+            d.goals = goals; d.gearHelmet = $('#rf-gh').value.trim(); d.gearSuit = $('#rf-gs').value.trim(); d.gearBoots = $('#rf-gb').value.trim(); d.gearGloves = $('#rf-gg').value.trim();
+          });
+        }
+      };
+    });
+  }
+
   // ---------- sheet (booking) ----------
   function openBooking(t) {
     var me = store('me') || {};
@@ -639,6 +930,7 @@
   function find(id) { return S.list.filter(function (t) { return t.id === id; })[0]; }
   function bindView(r) {
     var view = $('#view');
+    if (r === 'staj') { bindStaj(); return; }
     $all('[data-filter]', view).forEach(function (b) { b.onclick = function () { S.filter = b.getAttribute('data-filter'); store('filter', S.filter); render(); }; });
     $all('[data-act]', view).forEach(function (b) {
       var act = b.getAttribute('data-act'), card = b.closest('[data-id]'), t = card && find(card.getAttribute('data-id'));
