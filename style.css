@@ -271,3 +271,4 @@ form.inline{display:flex;gap:8px}
 .fs-toggle input{width:20px;height:20px;flex:none;margin-top:2px}
 .news{background:#fff8e1;border:1.5px solid var(--accent);border-left:6px solid var(--kerb);color:#1b1600;border-radius:10px;padding:10px 12px;font-size:.95rem}
 .news .link{color:#5b4a00;margin-left:6px}
+.share-link input{font-size:.9rem;background:var(--bg)}
