@@ -124,6 +124,7 @@
       async deleteTraining(id) { return unwrap(await sb.from('trainings').delete().eq('id', id)); },
       async addBooking(trainingId, f) { return unwrap(await sb.from('bookings').insert({ training_id: trainingId, name: f.name, phone: f.phone || '', seats: f.seats || 1, note: f.note || '' })); },
       async removeBooking(id) { return unwrap(await sb.from('bookings').delete().eq('id', id)); },
+      async myPrepayFrom() { return unwrap(await sb.rpc('my_prepay_from')); },
       async myPayments() { return unwrap(await sb.rpc('my_payments')) || []; },
       async adminPayments() { return unwrap(await sb.rpc('admin_payments')) || []; },
       async markPaid(id) { return unwrap(await sb.rpc('mark_paid', { p_booking: id })); },
@@ -216,6 +217,7 @@
       deleteTraining: function (id) { T = T.filter(function (x) { return x.id !== id; }); B = B.filter(function (b) { return b.training_id !== id; }); return wait(); },
       addBooking: function (tid, f) { B.push({ id: 'n' + (seq++), training_id: tid, user_id: null, name: f.name, phone: f.phone || '', seats: f.seats || 1, note: '' }); return wait(); },
       removeBooking: function (id) { B = B.filter(function (b) { return b.id !== id; }); return wait(); },
+      myPrepayFrom: function () { return wait(null); },
       myPayments: function () { return wait([]); },
       adminPayments: function () { return wait([]); },
       markPaid: function () { return wait(); },
@@ -317,6 +319,8 @@
     syncBadge();
     var html = '';
     if (DEMO) html += '<div class="demo"><b>Ukázka.</b> Aplikace ještě není napojená na databázi, rezervace se neukládají a po obnovení stránky zmizí. Jako trenér se přihlásíš e-mailem obsahujícím slovo „trener“.</div>';
+    if (S.signedIn && !S.isAdmin && PREPAY_FROM.getTime() === PREPAY_FEB.getTime() && Date.now() < PREPAY_FEB.getTime() && !store('newsFeb'))
+      html += '<div class="news"><b>Novinka:</b> od 1. 2. 2027 se tréninky platí předem převodem (QR kód v aplikaci). Zrušit zdarma půjde nejpozději 48 h před začátkem. Do konce ledna platíš jako dosud. <button class="link" data-act="news-hide">Rozumím</button></div>';
     if (r === 'rozpis') html += viewSchedule();
     else if (r === 'moje') html += viewMine();
     else if (r === 'ucet') html += viewAccount();
@@ -339,7 +343,7 @@
       '<p><b>Android (Chrome):</b> vpravo nahoře klepni na <b>⋮</b>, vyber <b>Přidat na plochu</b> a potvrď <b>Přidat</b>.</p></div>' +
       '<div class="box guide"><h3>Co v aplikaci najdeš</h3><ul>' +
       '<li><b>Rozpis</b> – volné tréninky a rezervace jedním klepnutím.</li>' +
-      '<li><b>Platba</b> – od 1. 1. 2027 se trénink platí předem převodem. Po rezervaci ti aplikace ukáže QR kód s částkou a variabilním symbolem. Zrušit jde zdarma nejpozději 48 hodin před začátkem, pak platba propadá.</li>' +
+      '<li><b>Platba</b> – trénink se platí předem převodem (noví klienti od 1. 1. 2027, stávající od 1. 2. 2027). Po rezervaci ti aplikace ukáže QR kód s částkou a variabilním symbolem. Zrušit jde zdarma nejpozději 48 hodin před začátkem, pak platba propadá.</li>' +
       '<li><b>Potvrzovací e-mail</b> – po rezervaci ti přijde e-mail, ze kterého si trénink přidáš do Google kalendáře. 48 hodin předem ti ještě připomeneme.</li>' +
       '<li><b>Pozvat kamaráda</b> – v Mých trénincích pošleš kamarádovi odkaz na trénink přes WhatsApp.</li>' +
       '<li><b>Upozornění</b> – v záložce Účet si zapneš oznámení na telefon: potvrzení, připomínku den předem, nové tréninky a uvolněná místa. Na iPhonu jen z ikony na ploše.</li>' +
@@ -410,7 +414,8 @@
   function normType(ty) { return /^tri/i.test(ty || '') ? 'Trialka' : 'Epit'; }
   function viewSchedule() {
     var h = '<p class="lead">' + (S.signedIn && S.profile ? 'Ahoj ' + esc(S.profile.name.split(' ')[0]) + '! Na trénink se přihlásíš jedním tlačítkem.' : 'Vyber si trénink a přihlas se. Uvidíš, kdo jede s tebou.') + '</p>';
-    if (CFG.contactNote) h += '<span class="note-pill"><i></i>' + esc(CFG.contactNote) + '</span>';
+    var note = PREPAY_FROM.getTime() === PREPAY_FEB.getTime() ? 'Od 1. 2. 2027 se platí předem převodem (QR). Storno zdarma do 48 h před začátkem.' : CFG.contactNote;
+    if (note) h += '<span class="note-pill"><i></i>' + esc(note) + '</span>';
     if (S.signedIn) h += pushBox(true);
     if (!S.loaded) return h + '<div class="empty">Načítám tréninky…</div>';
     if (S.error) return h + '<div class="empty">' + esc(S.error) + '<br><br><button class="small" data-act="reload">Zkusit znovu</button></div>';
@@ -620,7 +625,9 @@
   }
 
   // ---------- platby předem (od 1. 1. 2027) ----------
-  var PREPAY_FROM = new Date(CFG.prepayFrom || '2026-12-31T23:00:00Z');
+  // Nový účet: platba předem od 1. 1. 2027. Účet z doby před 1. 1.: až od 1. 2. 2027 (hodnotu vrací databáze).
+  var PREPAY_FROM = new Date('2026-12-31T23:00:00Z');
+  var PREPAY_FEB = new Date('2027-01-31T23:00:00Z');
   function prepaid(t) { return new Date(t.starts_at) >= PREPAY_FROM; }
   function lateCancel(t) { return prepaid(t) && new Date(t.starts_at).getTime() - Date.now() < 48 * 3600e3; }
   function kc(n) { return String(n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' Kč'; }
@@ -647,7 +654,8 @@
     return qrLib;
   }
   async function loadPayments() {
-    if (!S.signedIn) { S.pay = {}; return; }
+    if (!S.signedIn) { S.pay = {}; PREPAY_FROM = new Date('2026-12-31T23:00:00Z'); return; }
+    try { var pf = await api.myPrepayFrom(); if (pf) PREPAY_FROM = new Date(pf); } catch (e) {}
     try { var l = await api.myPayments(); var o = {}; l.forEach(function (p) { o[p.booking_id] = p; }); S.pay = o; } catch (e) { S.pay = S.pay || {}; }
   }
   function payBox(p, compact) {
@@ -1057,6 +1065,7 @@
         if (act === 'rate-close') { S.rateOpen = null; return render(); }
         if (act === 'share') return shareTraining(t);
         if (act === 'pay') return openPay(b.getAttribute('data-b'));
+        if (act === 'news-hide') { store('newsFeb', 1); return render(); }
         if (act === 'book') {
           if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
           var cnt = Math.min(S.seatPick[t.id] || 1, free(t), 6);

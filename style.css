@@ -269,3 +269,5 @@ form.inline{display:flex;gap:8px}
 .lvl.fs,.pill.fs{background:#e8e0ff;color:#4b2fb0;border-color:transparent}
 .fs-toggle{flex-direction:row;align-items:flex-start;gap:10px;color:var(--ink);font-weight:500;background:var(--bg);border-radius:8px;padding:8px 10px}
 .fs-toggle input{width:20px;height:20px;flex:none;margin-top:2px}
+.news{background:#fff8e1;border:1.5px solid var(--accent);border-left:6px solid var(--kerb);color:#1b1600;border-radius:10px;padding:10px 12px;font-size:.95rem}
+.news .link{color:#5b4a00;margin-left:6px}
