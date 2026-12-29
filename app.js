@@ -406,7 +406,7 @@
       if (S.signedIn && free(t) > 1) h += '<span class="seat-pick"><button class="small" data-act="pick-sub" aria-label="Méně míst"' + (n <= 1 ? ' disabled' : '') + '>−</button><b>' + seatWord(n) + '</b><button class="small" data-act="pick-add" aria-label="Více míst"' + (n >= Math.min(free(t), 6) ? ' disabled' : '') + '>+</button></span>';
       h += '<button class="primary" data-act="book">' + (S.signedIn ? (n > 1 ? 'Zarezervovat ' + seatWord(n) : 'Přihlásit se') : 'Přihlásit se na trénink') + '</button>';
     }
-    if (!t.cancelled && !started) h += '<button class="small share-btn" data-act="share">Pozvat kamaráda</button>';
+    if (!t.cancelled && !started) h += '<button class="small share-btn" data-act="share">' + (S.isAdmin ? '📣 Sdílet trénink' : 'Pozvat kamaráda') + '</button>';
     return h + '</div></article>';
   }
 
@@ -503,6 +503,14 @@
 
   function viewAccount() {
     if (!S.signedIn) {
+      var pt = S.pending && find(S.pending);
+      var pendNote = pt ? '<div class="news"><b>Vybraný trénink:</b> ' + esc(pt.title || 'Trénink') + ', ' + esc(dayLabel(pt.starts_at)) + ', ' + esc(timeRange(pt)) + '. Po založení účtu nebo přihlášení tě na něj hned zapíšeme.</div>' : '';
+      return pendNote + viewAccountForms();
+    }
+    return viewAccountSigned();
+  }
+  function viewAccountForms() {
+    {
       if (S.regMode) {
         return '<form class="box" id="reg"><h3>Nový účet</h3><p class="hint">Účet si založíš jednou. Pak se na trénink přihlásíš jedním tlačítkem.</p><div class="fields">' +
           '<label class="full">Jméno a příjmení<input id="rg-name" required autocomplete="name"></label>' +
@@ -518,6 +526,8 @@
         '<p class="err" id="lg-err" hidden></p><div class="actions"><button class="primary" type="submit">Přihlásit</button><button type="button" class="link" data-act="reg-toggle">Nemám účet, založit</button></div>' +
         '<p class="hint">Přihlásíš se jen jednou, telefon si tě zapamatuje. Zapomenuté heslo ti obnoví trenér.</p></form>';
     }
+  }
+  function viewAccountSigned() {
     var p = S.profile || { name: '', phone: '' };
     return '<form class="box" id="prof"><h3>Můj účet</h3><p class="hint">Přihlášen jako ' + esc(S.adminEmail) + '</p><div class="fields">' +
       '<label class="full">Jméno a příjmení<input id="pf-name" required value="' + esc(p.name) + '"></label>' +
@@ -536,8 +546,12 @@
       var id = S.pending; S.pending = null; store('pending', null);
       var t = find(id);
       if (t && !t.my_booking && free(t) > 0 && S.profile) {
-        try { await api.join(id); toast('Jsi přihlášený na trénink.'); } catch (e) { toast(errText(e)); }
-        location.hash = '#rozpis'; return refresh();
+        var nb = null;
+        try { nb = await api.join(id); } catch (e) { toast(errText(e)); }
+        location.hash = '#rozpis'; await refresh();
+        if (nb && S.pay[nb] && S.pay[nb].pay_status === 'pending') { toast('Místo máš zablokované. Teď ještě zaplať.'); openPay(nb); }
+        else if (nb) toast('Jsi přihlášený na trénink.');
+        return;
       }
     }
     location.hash = S.profile ? '#rozpis' : '#ucet';
@@ -1035,6 +1049,7 @@
   }
   async function shareTraining(t) {
     var text = inviteText(t);
+    if (S.isAdmin) return adminShare(t, text);
     if (navigator.share) {
       try { await navigator.share({ title: t.title || 'Trénink', text: text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
@@ -1045,6 +1060,24 @@
       '<button type="button" class="small" id="sh-copy">Zkopírovat</button><button type="button" class="small" data-act="close">Zavřít</button></div></div></div>';
     root.querySelector('.sheet-bg').addEventListener('click', function (e) { if (e.target.getAttribute('data-act') === 'close') closeSheet(); });
     $('#sh-copy').onclick = async function () { try { await navigator.clipboard.writeText(text); toast('Zkopírováno, vlož to kamarádovi.'); } catch (e) { toast('Kopírování nejde, použij WhatsApp.'); } };
+  }
+  // Sdílení pro trenéra: čistý odkaz na akci (Instagram, web, zprávy).
+  function adminShare(t, text) {
+    var link = trainingLink(t), root = $('#sheet-root');
+    root.innerHTML = '<div class="sheet-bg" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><h3>Sdílet trénink</h3>' +
+      '<p class="hint">' + esc(t.title || 'Trénink') + ', ' + esc(dayLabel(t.starts_at)) + ', ' + esc(timeRange(t)) + '</p>' +
+      '<div class="share-link"><input readonly value="' + esc(link) + '" aria-label="Odkaz na trénink"></div>' +
+      '<div class="actions"><button type="button" class="primary" id="sh-link">Kopírovat odkaz</button>' + (navigator.share ? '<button type="button" class="small" id="sh-native">Sdílet…</button>' : '') +
+      '<button type="button" class="small" id="sh-text">Kopírovat text s pozvánkou</button>' +
+      '<a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(text) + '">WhatsApp</a></div>' +
+      '<p class="hint"><b>Instagram:</b> v příběhu přidej nálepku <b>Odkaz</b> a vlož ho tam, nebo ho dej do bia. Do popisku pod příspěvek Instagram klikací odkazy nepouští.</p>' +
+      '<p class="hint">Kdo na odkaz klikne, otevře se mu aplikace rovnou na tomhle tréninku. Když se bude chtít přihlásit, založí si účet a hned ho na trénink zapíšeme.</p>' +
+      '<div class="actions"><button type="button" class="small" data-act="close">Zavřít</button></div></div></div>';
+    root.querySelector('.sheet-bg').addEventListener('click', function (e) { if (e.target.getAttribute('data-act') === 'close') closeSheet(); });
+    async function copy(v, msg) { try { await navigator.clipboard.writeText(v); toast(msg); } catch (e) { var i = root.querySelector('.share-link input'); i.focus(); i.select(); toast('Odkaz je označený, zkopíruj ho.'); } }
+    $('#sh-link').onclick = function () { copy(link, 'Odkaz zkopírovaný.'); };
+    $('#sh-text').onclick = function () { copy(text, 'Text zkopírovaný.'); };
+    var nat = $('#sh-native'); if (nat) nat.onclick = async function () { try { await navigator.share({ title: t.title || 'Trénink', url: link }); } catch (e) {} };
   }
   function closeSheet() { $('#sheet-root').innerHTML = ''; }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
@@ -1067,7 +1100,7 @@
         if (act === 'pay') return openPay(b.getAttribute('data-b'));
         if (act === 'news-hide') { store('newsFeb', 1); return render(); }
         if (act === 'book') {
-          if (!S.signedIn) { S.pending = t.id; store('pending', t.id); location.hash = '#ucet'; toast('Nejdřív se přihlas nebo si založ účet.'); return; }
+          if (!S.signedIn) { S.pending = t.id; store('pending', t.id); S.regMode = true; location.hash = '#ucet'; toast('Založ si účet (nebo se přihlas) a hned tě zapíšeme.'); return; }
           var cnt = Math.min(S.seatPick[t.id] || 1, free(t), 6);
           b.disabled = true; b.textContent = 'Přihlašuji…';
           var nb = null;
